@@ -25,8 +25,8 @@ measurements. The story continues in the next lessons: simulating thousands
 of springs quickly (performance), sharing the code (Git), and checking a
 whole production (case study).
 
-**Contents** (3.5 hours, including a break; exercises marked ⋆ are for the
-fastest, or for later)
+**Contents** (3.5 to 4 hours, including a break; parts and exercises marked ⋆
+are for the fastest, or for later)
 
 * [0. Update your environment](#0-update-your-environment) (15 min)
 * [1. The problem](#1-the-problem) (15 min)
@@ -35,7 +35,8 @@ fastest, or for later)
 * [Act 3. Irregular times: interpolation](#act-3-irregular-times-interpolation) (15 min)
 * [Act 4. How fast does it oscillate? Fourier transform and filters](#act-4-how-fast-does-it-oscillate-fourier-transform-and-filters) (30 min)
 * [Act 5. Stiffness and damping: fitting a model](#act-5-stiffness-and-damping-fitting-a-model) (35 min)
-* [Act 6. Simulating the spring: differential equations](#act-6-simulating-the-spring-differential-equations) (25 min)
+* [Act 6. Differential equations](#act-6-differential-equations) (40 min)
+* [Act 7. Integrals, and equations from data](#act-7-integrals-and-equations-from-data) (20 min)
 * [Epilogue](#epilogue)
 
 > **Copying the examples**: the code blocks can be pasted directly in
@@ -1012,24 +1013,71 @@ Slightly before half a period: the damping shifts the extrema a little.
 
 
 
-Act 6. Simulating the spring: differential equations
+Act 6. Differential equations
 -------------------------------------------------------------------------------
 
-### Solving Newton's equation numerically
+### What is a differential equation?
 
-The damped oscillation of Act 5 is the exact solution of Newton's equation.
-But most real models (a non-linear spring, a forcing, several coupled
-masses...) have no exact solution: they are solved **numerically**. Let's do
-it here, where we can check the result.
+Newton's law, `m x'' = −k x − c x'`, is a **differential equation**: it
+doesn't give the position directly, but a relation between the position and
+its rate of change (its derivatives). Knowing the state of the system **now**
+(position and velocity), it tells how this state changes in the next instant.
+Starting from an **initial state**, we can thus follow the system step by
+step: this is an *initial value problem*.
 
-`integrate.solve_ivp` (*initial value problem*) solves equations of the form
-`y' = F(t, y)`. A second order equation is written as a system of two first
-order equations, for the position and the velocity:
+The damped oscillation of Act 5 is its exact solution. But most real models
+(a non-linear spring, a forcing, several coupled masses, a chemical reaction,
+a population...) have no exact solution: they are solved **numerically**.
+Let's learn how, on our spring, where we can check the result.
+
+The numerical methods work with equations of the **first order**: the rate of
+change of a list of variables, `y' = F(t, y)`. A second order equation is
+written as a system of two first order equations, for the position and the
+velocity:
 
 > x' = v,  v' = −(k x + c v) / m
 
-The function `spring` returns `[x', v']` for a given state `[x, v]`; the
-initial state is x = 5 cm = 0.05 m, at rest:
+The state is `y = [x, v]`, and `F` returns `[x', v'] = [v, −(k x + c v)/m]`.
+
+### Solving it by hand: Euler's method
+
+The simplest method cuts time into small steps `dt`, and assumes that the rate
+of change is constant during a step: `y(t + dt) ≈ y(t) + F(t, y) dt`. Let's
+compare two versions, over 24 s with `dt = 0.01` s:
+
+``` python
+def euler(dt=0.01, duration=24, semi_implicit=False):
+    """Final position and energy of the spring, with Euler's method."""
+    x, v = 0.05, 0.0
+    for _ in range(int(duration / dt)):
+        a = -(k * x + c * v) / m
+        if semi_implicit:
+            v = v + a * dt               # new velocity first...
+            x = x + v * dt               # ...used for the position
+        else:
+            x, v = x + v * dt, v + a * dt  # both from the old state
+    return x, 0.5 * k * x**2 + 0.5 * m * v**2
+
+euler(semi_implicit=False)
+# (19.01..., 3600.4...)
+euler(semi_implicit=True)
+# (0.000110..., 1.64...e-07)
+```
+
+The initial energy is 0.025 J. With the **explicit** Euler method, the mass
+ends up 19 m away with 3600 J: the numerical solution **explodes**, although
+the equation is perfectly sensible. The **semi-implicit** version (velocity
+updated first) stays close to the true solution (about 0.13 mm after 24 s).
+The lesson: the numerical method matters as much as the equation, and a
+simulation can be completely wrong without any error message.
+
+### solve_ivp: methods with error control
+
+`integrate.solve_ivp` (*initial value problem*) uses much better methods
+(by default, an adaptive Runge–Kutta method of order 5, `RK45`): it adapts
+the size of each step to keep the estimated error below a tolerance (`rtol`,
+relative, and `atol`, absolute). We give it the function `F`, the time
+interval and the initial state:
 
 ``` python
 def spring(t, state):
@@ -1050,62 +1098,151 @@ plt.legend()
 ```
 
 `solution.y` contains the position and the velocity at each time of
-`t_eval`; `rtol` and `atol` set the precision. The model, with k from the
-calibration and c from the fit, follows the experiment closely.
+`t_eval` (one row per variable). The model, with k from the calibration and c
+from the fit, follows the experiment closely.
 
-### Where did the energy go?
+### Events: when does something happen?
 
-At the start, the spring stores the energy `E = ½ k x²`. The friction
-dissipates the power `c v²`: the energy lost is the **integral** of this power
-over time. `integrate.quad` computes integrals of a function;
-`dense_output=True` made `solution.sol(t)` a function giving the state at any
-time:
-
-``` python
-x_sim, v_sim = solution.y
-energy = 0.5 * k * x_sim**2 + 0.5 * m * v_sim**2
-lost = energy[0] - energy[-1]
-dissipated, error = integrate.quad(lambda s: c * solution.sol(s)[1]**2,
-                                   0, t_reg[-1], limit=500)
-lost, dissipated
-# (0.0247..., 0.0247...)
-```
-
-The energy lost by the spring is exactly the energy dissipated by friction:
-the simulation respects energy conservation, a good check of its
-correctness. For sampled data (no function), `integrate.trapezoid(c *
-v_sim**2, t_reg)` gives the same result.
-
-### Can we find the equation from the data?
-
-So far, physics gave us the equation, and the data its parameters. Can the
-data tell us the equation itself? If `m x'' = −k x − c x'`, then the
-acceleration is a **linear combination** of the position and the velocity.
-Let's compute both derivatives from the measured signal, and look for the
-best combination with least squares, as in Act 1:
+Often, the question is not "where is the mass at time t?", but "**when** does
+something happen?". `solve_ivp` can detect **events**: a function of the state
+that becomes zero. When does the energy fall below 0.01 % of its initial value
+(amplitude below 1 %)? And when does the mass reach its lowest points
+(velocity changing from negative to positive)?
 
 ``` python
-b3, a3 = signal.butter(4, 3, fs=fs)                # derivatives amplify noise:
-x_smooth = signal.filtfilt(b3, a3, x_reg) / 100    # filter more, and use metres
-velocity = np.gradient(x_smooth, 1 / fs)
-acceleration = np.gradient(velocity, 1 / fs)
+energy0 = 0.5 * k * 0.05**2
 
-inner = slice(50, -50)                             # avoid the edges of the filter
-M = np.column_stack([x_smooth[inner], velocity[inner]])
-coefficients, *_ = linalg.lstsq(M, acceleration[inner])
-coefficients
-# array([-98.8..., -0.44...])
--coefficients[0] * m, -coefficients[1] * m        # k and c
-# (19.77..., 0.088...)
+def at_rest(t, state):
+    x, v = state
+    return 0.5 * k * x**2 + 0.5 * m * v**2 - 1e-4 * energy0
+
+at_rest.terminal = True            # stop the integration at this event
+at_rest.direction = -1             # only when the function decreases
+
+def lowest_point(t, state):
+    return state[1]                # the velocity crosses zero...
+
+lowest_point.direction = 1         # ...from negative to positive
+
+events = integrate.solve_ivp(spring, (0, 100), [0.05, 0.0],
+                             events=[at_rest, lowest_point], rtol=1e-8, atol=1e-10)
+events.t_events[0]                 # time of rest
+# array([18.57...])
+np.diff(events.t_events[1][:4])    # time between successive lowest points
+# array([0.6312..., 0.6312..., 0.6312...])
 ```
 
-`np.gradient` computes derivatives by finite differences. The data alone give
-`x'' ≈ −98.8 x − 0.44 x'`, i.e. k ≈ 19.8 N/m and c ≈ 0.09 kg/s: the equation
-of Newton, with parameters close to those of Act 5. This idea, finding the
-equation of a system from its data, is at the heart of modern data-driven
-methods (e.g. *sparse identification of non-linear dynamics*). Its weak
-point is visible here: derivatives amplify noise, which biases the estimates
-a little.
+The attributes `terminal` and `direction`, added to the functions, control the
+events. The spring comes to rest after 18.6 s (stopping the integration, even
+though we asked for 100 s), and the period is 0.631 s, i.e. 1/0.631 = 1.584 Hz
+(slightly below the 1.591 Hz of the data, since k from the calibration is a
+little smaller than the dynamic one).
+
+### A driven spring: resonance
+
+Let's now **force** the spring with a small periodic force `F0 cos(ω t)`
+(e.g. a vibrating support). The equation becomes `m x'' = −k x − c x' + F0
+cos(ω t)`, with no simple solution for the beginning of the motion. After a
+while, the spring oscillates at the frequency of the force, with an amplitude
+that depends on ω. Let's simulate it for 41 frequencies around the natural
+frequency `ω0 = √(k/m)`, and measure the amplitude once the motion is
+established (between 40 and 60 s):
+
+``` python
+F0 = 0.02                                  # N
+omega0 = np.sqrt(k / m)
+
+def driven(t, state, omega):
+    x, v = state
+    return [v, (F0 * np.cos(omega * t) - k * x - c * v) / m]
+
+omegas = np.linspace(0.5 * omega0, 1.5 * omega0, 41)
+amplitudes = []
+for omega in omegas:
+    sol = integrate.solve_ivp(driven, (0, 60), [0, 0], args=(omega,),
+                              t_eval=np.linspace(40, 60, 2001), rtol=1e-8, atol=1e-10)
+    amplitudes.append(np.abs(sol.y[0]).max())
+amplitudes = np.array(amplitudes)
+
+gamma_c = c / (2 * m)
+theory = (F0 / m) / np.sqrt((omega0**2 - omegas**2)**2 + (2 * gamma_c * omegas)**2)
+plt.plot(omegas / omega0, 1000 * amplitudes, "o", label="simulation")
+plt.plot(omegas / omega0, 1000 * theory, label="theory")
+plt.xlabel("Driving frequency / natural frequency")
+plt.ylabel("Amplitude (mm)")
+plt.legend()
+
+1000 * amplitudes.max(), 1000 * F0 / k     # amplitude at resonance vs static
+# (20.29..., 1.008...)
+```
+
+`args=(omega,)` passes the extra parameter to the function. At **resonance**
+(ω = ω0), the amplitude is 20 times larger than the static displacement F0/k:
+a weak force at the right frequency has a strong effect (a classic danger for
+bridges and machines, and the principle of many sensors). The simulation
+matches the theoretical resonance curve within 0.004 %.
+
+### ⋆ Several masses: coupled springs
+
+Two identical masses hang one below the other, each held by a spring of
+stiffness k (damping neglected). Each mass feels the springs above and below
+it:
+
+> m x1'' = −k x1 + k (x2 − x1),  m x2'' = −k (x2 − x1)
+
+Four variables now (two positions, two velocities). Pull the lower mass down
+by 5 cm, and release:
+
+``` python
+def coupled(t, state):
+    x1, x2, v1, v2 = state
+    return [v1, v2, (-2 * k * x1 + k * x2) / m, (k * x1 - k * x2) / m]
+
+t_long = np.arange(0, 60, 1 / fs)
+sol2 = integrate.solve_ivp(coupled, (0, 60), [0, 0.05, 0, 0], t_eval=t_long,
+                           rtol=1e-8, atol=1e-10)
+plt.plot(t_long, 100 * sol2.y[0], label="upper mass")
+plt.plot(t_long, 100 * sol2.y[1], label="lower mass")
+plt.xlim(0, 10)
+plt.legend()
+```
+
+The motion looks irregular. Its spectrum reveals two frequencies, the **normal
+modes** of the system:
+
+``` python
+power2 = np.abs(fft.rfft(sol2.y[0]))
+freqs2 = fft.rfftfreq(t_long.size, 1 / fs)
+peaks2, _ = signal.find_peaks(power2, height=power2.max() / 10)
+freqs2[peaks2]
+# array([0.9833..., 2.5666...])
+```
+
+Linear algebra predicts them: writing the equations as `M x'' = −K x`, with
+the mass matrix `M` and the stiffness matrix `K`, the frequencies are given by
+the **eigenvalues** of the problem `K u = ω² M u` (Act 1's `scipy.linalg`):
+
+``` python
+M = np.diag([m, m])
+K = np.array([[2 * k, -k],
+              [-k, k]])
+omega2, modes = linalg.eigh(K, M)
+np.sqrt(omega2) / (2 * np.pi)
+# array([0.9794..., 2.5641...])
+```
+
+The simulation and the eigenvalues agree (within the resolution of the FFT).
+The eigenvectors (`modes`) describe how the masses move in each mode: in phase
+at the low frequency, in opposition at the high one. This is how vibrations of
+molecules, buildings or crystals are analysed.
+
+### ⋆ Stiff equations
+
+Some systems mix very fast and very slow processes (chemical kinetics with
+fast and slow reactions, circuits...). For these **stiff** equations, the
+default method needs tiny steps and becomes very slow; implicit methods such
+as `method="Radau"`, `"BDF"` or `"LSODA"` (which switches automatically) are
+made for them. If `solve_ivp` takes forever, try one of them.
 
 ### Exercises
 
@@ -1134,7 +1271,160 @@ is only approximate. Checking a conserved quantity is an excellent test of a
 numerical solution. (`**options` passes a dictionary as named arguments.)
 </details>
 
-**6.2** In the data-driven estimation, filter at 5 Hz instead of 3 Hz. How do
+**6.2** With Euler's method, how small must `dt` be for the explicit version
+to give a final position within 0.1 mm of the true one (0.13 mm)? Try
+`dt = 0.001` and `0.0001`. What does it cost?
+
+<details><summary>Answer</summary>
+
+``` python
+for dt in [0.01, 0.001, 0.0001]:
+    print(dt, euler(dt=dt, semi_implicit=False)[0])
+# 0.01 19.0...
+# 0.001 0.00043...
+# 0.0001 0.000148...
+```
+
+With `dt = 0.001`, the explosion disappears but the position is still 3 times
+too large (0.43 mm instead of 0.13); only `dt = 0.0001` (240 000 steps) gets
+within 0.02 mm. The explicit method needs a much smaller step to stay close to
+the truth, i.e. 100 times more computations (and a Python loop: see the next lesson).
+Good methods (semi-implicit for oscillators, or `solve_ivp` with error
+control) are cheaper than brute force.
+</details>
+
+**6.3** Divide the damping by 4 (`c / 4`) and recompute the amplitude at
+resonance. How does it change? The ratio "amplitude at resonance / static
+displacement" is called the **quality factor** Q = m ω0 / c.
+
+<details><summary>Answer</summary>
+
+``` python
+def driven_low(t, state, omega):
+    x, v = state
+    return [v, (F0 * np.cos(omega * t) - k * x - c / 4 * v) / m]
+
+sol = integrate.solve_ivp(driven_low, (0, 200), [0, 0], args=(omega0,),
+                          t_eval=np.linspace(150, 200, 5001), rtol=1e-8, atol=1e-10)
+np.abs(sol.y[0]).max() / (F0 / k), m * omega0 / (c / 4)
+```
+
+Four times less damping, four times higher resonance (Q ≈ 80 instead of 20).
+Note the longer simulation: with less damping, the motion takes longer to
+settle (the transient decays as `e^(−γt)`).
+</details>
+
+**6.4** In the coupled system, release both masses in the shape of the first
+mode: `x1 = 0.05 × modes[0, 0] / modes[1, 0]`, `x2 = 0.05`. What happens?
+
+<details><summary>Answer</summary>
+
+``` python
+x1_0 = 0.05 * modes[0, 0] / modes[1, 0]
+sol = integrate.solve_ivp(coupled, (0, 20), [x1_0, 0.05, 0, 0],
+                          t_eval=np.arange(0, 20, 1 / fs), rtol=1e-8, atol=1e-10)
+plt.plot(sol.t, sol.y[0], label="upper")
+plt.plot(sol.t, sol.y[1], label="lower")
+plt.legend()
+```
+
+Both masses oscillate in phase at a **single** frequency (0.98 Hz), with a
+constant ratio of amplitudes: a normal mode is a motion where all the parts
+move together, at one frequency. Any motion is a combination of the modes.
+</details>
+
+**6.5** ⋆ Real springs are not perfectly linear: for large extensions, the
+restoring force becomes `−k x − β x³`. Simulate a release from 5 cm with
+β = 0 and β = 10⁵ N/m³, and compare the periods, using an event to detect the
+lowest points.
+
+<details><summary>Answer</summary>
+
+``` python
+def nonlinear(t, state, beta):
+    x, v = state
+    return [v, -(c * v + k * x + beta * x**3) / m]
+
+def lowest(t, state, beta):        # with args, events receive them too
+    return state[1]
+
+lowest.direction = 1
+
+for beta in [0, 1e5]:
+    sol = integrate.solve_ivp(nonlinear, (0, 10), [0.05, 0], args=(beta,),
+                              events=lowest, rtol=1e-8, atol=1e-10)
+    print(beta, np.diff(sol.t_events[0][:3]).mean().round(3))
+```
+
+The period depends on the amplitude for a non-linear spring (here, the `β x³`
+term stiffens it a lot: the first periods are about 3 times shorter, 0.205 s,
+then 0.212, 0.219, 0.226 s... growing as the oscillation fades), which has no
+simple formula. A numerical solution doesn't care. Note that when
+`args` is given, the event functions receive the extra arguments too.
+</details>
+
+
+
+Act 7. Integrals, and equations from data
+-------------------------------------------------------------------------------
+
+### Where did the energy go?
+
+At the start, the spring stores the energy `E = ½ k x²`. The friction
+dissipates the power `c v²`: the energy lost is the **integral** of this power
+over time. `integrate.quad` computes integrals of a function;
+`dense_output=True` (Act 6) made `solution.sol(t)` a function giving the
+state at any time:
+
+``` python
+x_sim, v_sim = solution.y
+energy = 0.5 * k * x_sim**2 + 0.5 * m * v_sim**2
+lost = energy[0] - energy[-1]
+dissipated, error = integrate.quad(lambda s: c * solution.sol(s)[1]**2,
+                                   0, t_reg[-1], limit=500)
+lost, dissipated
+# (0.0247..., 0.0247...)
+```
+
+The energy lost by the spring is exactly the energy dissipated by friction:
+the simulation respects energy conservation, a good check of its correctness.
+For sampled data (no function), `integrate.trapezoid(c * v_sim**2, t_reg)`
+gives the same result.
+
+### Can we find the equation from the data?
+
+So far, physics gave us the equation, and the data its parameters. Can the
+data tell us the equation itself? If `m x'' = −k x − c x'`, then the
+acceleration is a **linear combination** of the position and the velocity.
+Let's compute both derivatives from the measured signal, and look for the
+best combination with least squares, as in Act 1:
+
+``` python
+b3, a3 = signal.butter(4, 3, fs=fs)                # derivatives amplify noise:
+x_smooth = signal.filtfilt(b3, a3, x_reg) / 100    # filter more, and use metres
+velocity = np.gradient(x_smooth, 1 / fs)
+acceleration = np.gradient(velocity, 1 / fs)
+
+inner = slice(50, -50)                             # avoid the edges of the filter
+A_data = np.column_stack([x_smooth[inner], velocity[inner]])
+coefficients, *_ = linalg.lstsq(A_data, acceleration[inner])
+coefficients
+# array([-98.8..., -0.44...])
+-coefficients[0] * m, -coefficients[1] * m        # k and c
+# (19.77..., 0.088...)
+```
+
+`np.gradient` computes derivatives by finite differences. The data alone give
+`x'' ≈ −98.8 x − 0.44 x'`, i.e. k ≈ 19.8 N/m and c ≈ 0.09 kg/s: the equation
+of Newton, with parameters close to those of Act 5. This idea, finding the
+equation of a system from its data, is at the heart of modern data-driven
+methods (e.g. *sparse identification of non-linear dynamics*). Its weak point
+is visible here: derivatives amplify noise, which biases the estimates a
+little.
+
+### Exercises
+
+**7.1** In the data-driven estimation, filter at 5 Hz instead of 3 Hz. How do
 k and c change? Why?
 
 <details><summary>Answer</summary>
@@ -1146,7 +1436,7 @@ from noisy data is delicate: filtering, or fitting a smooth function first,
 is essential.
 </details>
 
-**6.3** *Fitting a simulation.* Instead of computing c from the fit of Act 5,
+**7.2** *Fitting a simulation.* Instead of computing c from the fit of Act 5,
 find the value of c for which the **simulation** best matches the filtered
 experiment: write a function `error(c)` returning the mean squared difference
 between the simulation and `x_filt`, and minimize it with
@@ -1177,34 +1467,6 @@ each evaluation of `error` runs a full simulation: when such loops become
 slow, it's time for the next lesson.
 </details>
 
-**6.4** ⋆ Real springs are not perfectly linear: for large extensions, the
-restoring force becomes `−k x − β x³`. Simulate a release from 5 cm with
-β = 0 and β = 10⁵ N/m³, and compare the periods (time between two crossings of
-zero in the same direction).
-
-<details><summary>Answer</summary>
-
-``` python
-def nonlinear(t, state, beta):
-    x, v = state
-    return [v, -(c * v + k * x + beta * x**3) / m]
-
-for beta in [0, 1e5]:
-    sol = integrate.solve_ivp(nonlinear, (0, 10), [0.05, 0], args=(beta,),
-                              max_step=0.01)
-    xs = sol.y[0]
-    crossings = sol.t[1:][(xs[:-1] > 0) & (xs[1:] <= 0)]     # going down through 0
-    print(beta, np.diff(crossings[:3]).mean().round(3))
-# 0 0.63
-# 100000.0 0.21
-```
-
-The period depends on the amplitude for a non-linear spring (here, the
-`β x³` term dominates and stiffens it a lot), which no longer has a simple
-formula. A numerical solution doesn't care: `args=(beta,)` passes the extra
-parameter to the function.
-</details>
-
 
 
 Epilogue
@@ -1222,7 +1484,7 @@ Module | What for | In this story
 `scipy.fft` | Fourier transforms | frequency of the oscillation
 `scipy.signal` | signal processing | filtering, finding peaks
 `scipy.optimize` | fits, roots, minima | damping, frequency, best simulation
-`scipy.integrate` | integrals, ODEs | model of the spring, energy
+`scipy.integrate` | integrals, ODEs | model of the spring, events, resonance, coupled masses, energy
 
 And a method that applies to any data: **look** at the data, choose the
 simplest model that describes them, fit it, give **uncertainties**, check the
