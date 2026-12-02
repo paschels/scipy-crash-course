@@ -161,8 +161,10 @@ in many different formats.
 
 <img src="data/indent.png" width="10pt" height="200pt" align="left"/>
 
-A tour of the main modules of [SciPy], following one experiment from the raw
-data to a physical model: a spring filmed while it oscillates. Linear algebra
+After updating the course environment with all the packages of the advanced
+part, a tour of the main modules of [SciPy], following one experiment from the
+raw data to a physical model: a spring filmed while it oscillates. Each step
+starts from the physics of the problem and ends with uncertainties and checks. Linear algebra
 to calibrate it, image processing to locate the mass, interpolation of
 irregular measurements, Fourier transform and filtering to find its
 frequency, optimization to measure its damping, and differential equations
@@ -218,11 +220,12 @@ results reproducible.
 
 <img src="data/indent.png" width="10pt" height="200pt" align="left"/>
 
-A reminder of the main features of [pandas], followed by a case study using
-all the tools of the course: the quality control of a production of 36
-springs, from the raw recordings to a report. Measuring with SciPy, testing
-the analysis, automating it with a script, interpreting the results
-(measurement errors, a faulty batch), and keeping track of the code with Git.
+A detailed reminder of [pandas], followed by a case study using all the tools
+of the course: the investigation of a production of 36 springs, from the raw
+recordings and production tables to a report. Measuring with SciPy and
+uncertainties, testing, finding the cause of a problem with statistics,
+regression and machine learning (and rediscovering the physical law from the
+data), automating the report with a script, and keeping track of it with Git.
 
 **Keywords**: `pandas`, `merge`, `groupby`, `case study`, `quality control`, `reproducibility`  
 **Prerequisites**: Tables, documentation, tests and the Game of Life; modules 9 to 11  
@@ -232,7 +235,7 @@ the analysis, automating it with a script, interpreting the results
 
 
 <!-- ----------------------------------------------------------------------- -->
-### [13. Project examples](lessons/13_project_examples.md) <img src="https://img.shields.io/badge/2H-Projects-FFB300.svg?style=flat-square" align="right"/>
+### [13. Project examples](lessons/project_examples.md) <img src="https://img.shields.io/badge/2H-Projects-FFB300.svg?style=flat-square" align="right"/>
 
 <img src="data/indent.png" width="10pt" height="200pt" align="left"/>
 
