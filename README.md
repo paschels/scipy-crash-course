@@ -230,6 +230,17 @@ the analysis, automating it with a script, interpreting the results
 
 <br/>
 
+13. Project examples <img src="https://img.shields.io/badge/2H-Projects-FFB300.svg?style=flat-square" align="right"/>
+<img src="data/indent.png" width="10pt" height="200pt" align="left"/>
+
+Five projects of the advanced level, inspired by the motivations of the participants: an enzyme screening in microfluidic droplets, a first machine learning model for experimental data (scikit-learn), gamma-ray spectroscopy and Monte Carlo, image registration and optimization for MATLAB users, and the transformation of a messy script into a clean, fast and tested tool. Each one starts from simulated data, with exercises and their solutions.
+
+Keywords: screening, machine learning, scikit-learn, spectroscopy, Monte Carlo, MATLAB, refactoring
+Prerequisites: modules 9 to 11
+Resources: scikit-learn MOOC, NumPy for MATLAB users
+
+<br/>
+
 
 ### Bibliography
 * [SciPy 1.0: fundamental algorithms for scientific computing in Python](https://www.nature.com/articles/s41592-019-0686-2),  
