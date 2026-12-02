@@ -2,9 +2,11 @@
 
 ![](data/XKCD.png)
 
-This is the material for a 32 hours crash course on Scientific Python
+This is the material for a 34 hours crash course on Scientific Python
 that has been split in 5 beginner modules (14 hours), a set of alternative
-projects, and 6 advanced modules (18 hours). Contributions and feedbacks are welcome. Released under a
+projects, and 6 advanced modules (20 hours). Modules 9 to 12 follow a single
+story, *the spring lab*: from the measurement of one spring to the quality
+control of a whole production. Contributions and feedbacks are welcome. Released under a
 [CC-BY 4.0
 International](https://creativecommons.org/licenses/by/4.0/legalcode) license.  
 
@@ -155,25 +157,45 @@ in many different formats.
 <br/>
 
 <!-- ----------------------------------------------------------------------- -->
-### [9. Scientific computing (scipy)]() <img src="https://img.shields.io/badge/3H-Advanced-EF5350.svg?style=flat-square" align="right"/>
+### [9. Scientific computing (SciPy)](lessons/09_scipy.md) <img src="https://img.shields.io/badge/3.5H-Advanced-EF5350.svg?style=flat-square" align="right"/>
 
-<img src="data/indent.png" width="10pt" height="140pt" align="left"/>
+<img src="data/indent.png" width="10pt" height="200pt" align="left"/>
 
-We'll explore the [SciPy] library that contains a large number of independent
-modules for optimization, linear algebra, integration, interpolation, special
-functions, FFT, signal and image processing, ODE solvers and other tasks common
-in science and engineering.
+A tour of the main modules of [SciPy], following one experiment from the raw
+data to a physical model: a spring filmed while it oscillates. Linear algebra
+to calibrate it, image processing to locate the mass, interpolation of
+irregular measurements, Fourier transform and filtering to find its
+frequency, optimization to measure its damping, and differential equations
+and integration to model it.
 
-**Keywords**: `linear algebra`, `signal processing`, `analysis`, `integration`, `solvers`  
-**Prerequisites**: Deeper into NumPy  
-**Resources**: [Scientific Python Lectures](https://lectures.scientific-python.org/)
+**Keywords**: `linear algebra`, `image`, `interpolation`, `FFT`, `signal`, `optimization`, `ODE`  
+**Prerequisites**: Computing, visualizing and automating  
+**Resources**: [SciPy User Guide](https://docs.scipy.org/doc/scipy/tutorial/index.html), [Scientific Python Lectures](https://lectures.scientific-python.org/)
 
 <br/>
 
 <!-- ----------------------------------------------------------------------- -->
-### [10. Version Control (git)](https://swcarpentry.github.io/git-novice/)  <img src="https://img.shields.io/badge/3H-Advanced-EF5350.svg?style=flat-square" align="right"/>
+### [10. Performance in Python](lessons/10_performance.md) <img src="https://img.shields.io/badge/3.5H-Advanced-EF5350.svg?style=flat-square" align="right"/>
 
 <img src="data/indent.png" width="10pt" height="200pt" align="left"/>
+
+How to make numerical code much faster, on the simulation of a thousand
+springs: measuring performance, vectorization techniques with NumPy,
+compiling loops with [Numba] and [Cython], and choosing the right approach
+according to the problem. Based on
+[From Python to Numpy](https://www.labri.fr/perso/nrougier/from-python-to-numpy)
+and on the [Scientific Python Lectures](https://lectures.scientific-python.org/advanced/interfacing_with_c/interfacing_with_c.html).
+
+**Keywords**: `timeit`, `vectorization`, `broadcast`, `Numba`, `JIT`, `Cython`  
+**Prerequisites**: Scientific computing (SciPy)  
+**Resources**: [From Python to Numpy](https://www.labri.fr/perso/nrougier/from-python-to-numpy), [100 numpy exercises](https://github.com/rougier/numpy-100)
+
+<br/>
+
+<!-- ----------------------------------------------------------------------- -->
+### [11. Version Control (git)](https://swcarpentry.github.io/git-novice/)  <img src="https://img.shields.io/badge/3.5H-Advanced-EF5350.svg?style=flat-square" align="right"/>
+
+<img src="data/indent.png" width="10pt" height="220pt" align="left"/>
 
 Version control is the lab notebook of the digital world: it’s what
 professionals use to keep track of what they’ve done and to collaborate with
@@ -181,42 +203,30 @@ other people. Every large software development project relies on it, and most
 programmers use it for their small jobs as well. And it isn’t just for
 software: books, papers, small data sets, and anything that changes over time
 or needs to be shared can and should be stored in a version control system.
+A [practical companion](lessons/11_git.md) applies it to the code of the
+spring lab: organising a project, syncing it between computers, and making
+results reproducible.
 
-**Keywords**: `git`, `github`, `clone`, `commit`, `push`, `fork`  
+**Keywords**: `git`, `github`, `clone`, `commit`, `push`, `branch`, `tag`  
 **Prerequisites**: Installation  
-**Resources**: [Software Carpentry](https://software-carpentry.org/)
-
-<br/>
-
-
-<!-- ----------------------------------------------------------------------- -->
-### [11. Vectorization techniques (numpy)](https://www.labri.fr/perso/nrougier/from-python-to-numpy) <img src="https://img.shields.io/badge/3H-Advanced-EF5350.svg?style=flat-square" align="right"/>
-
-<img src="data/indent.png" width="10pt" height="140pt" align="left"/>
-
-The goal of this lesson is to explain some vectorization techniques that
-can drastically improve computation, with several orders of magnitude in
-some cases.
-
-**Keywords**: `Code`, `Problem`, `Spatial`, `Temporal`  
-**Prerequisites**: Deeper into NumPy  
-**Resources**: [From Python to Numpy](https://www.labri.fr/perso/nrougier/from-python-to-numpy)
+**Resources**: [Software Carpentry](https://software-carpentry.org/), [Practical companion](lessons/11_git.md)
 
 <br/>
 
 <!-- ----------------------------------------------------------------------- -->
-### [12. Interface with C (cython and ctypes)](https://lectures.scientific-python.org/advanced/interfacing_with_c/interfacing_with_c.html) <img src="https://img.shields.io/badge/3H-Advanced-EF5350.svg?style=flat-square" align="right"/>
+### [12. Putting it all together](lessons/12_case_study.md) <img src="https://img.shields.io/badge/3.5H-Advanced-EF5350.svg?style=flat-square" align="right"/>
 
-<img src="data/indent.png" width="10pt" height="140pt" align="left"/>
+<img src="data/indent.png" width="10pt" height="200pt" align="left"/>
 
-[Cython] is a static compiler for both the Python programming language and the
-extended Cython programming language that eases the writing of C extensions.
-[Numba] translates Python functions to optimized machine code at runtime (just in
-time) using the industry-standard LLVM compiler library.
+A reminder of the main features of [pandas], followed by a case study using
+all the tools of the course: the quality control of a production of 36
+springs, from the raw recordings to a report. Measuring with SciPy, testing
+the analysis, automating it with a script, interpreting the results
+(measurement errors, a faulty batch), and keeping track of the code with Git.
 
-**Keywords**: `Optimization`, `Cython`, `Numba`, `Compiler`, `JIT`  
-**Prerequisites**: Deeper into NumPy, Vectorization techniques  
-**Resources**: [Scientific Python Lectures](https://lectures.scientific-python.org/)
+**Keywords**: `pandas`, `merge`, `groupby`, `case study`, `quality control`, `reproducibility`  
+**Prerequisites**: Tables, documentation, tests and the Game of Life; modules 9 to 11  
+**Resources**: [Good enough practices in scientific computing](https://journals.plos.org/ploscompbiol/article?id=10.1371/journal.pcbi.1005510)
 
 <br/>
 
@@ -242,6 +252,9 @@ This course has been written in November 2021 using:
 The beginner modules (1 to 5) have been adapted in 2026 (Miniforge instead of
 Anaconda, system text editor, new modules 3 to 5) using:  
 <img src="https://img.shields.io/badge/Miniforge-conda--forge-999999.svg?style=flat-square"/> <img src="https://img.shields.io/badge/Python-3.12-999999.svg?style=flat-square"/> <img src="https://img.shields.io/badge/Numpy-2-999999.svg?style=flat-square"/> <img src="https://img.shields.io/badge/Matplotlib-3-999999.svg?style=flat-square"/> <img src="https://img.shields.io/badge/pandas-3-999999.svg?style=flat-square"/> <img src="https://img.shields.io/badge/pytest-9-999999.svg?style=flat-square"/>
+
+The advanced modules 9 to 12 have been rewritten in 2026 using:  
+<img src="https://img.shields.io/badge/Python-3.12-999999.svg?style=flat-square"/> <img src="https://img.shields.io/badge/Scipy-1.18-999999.svg?style=flat-square"/> <img src="https://img.shields.io/badge/Numba-0.68-999999.svg?style=flat-square"/> <img src="https://img.shields.io/badge/Cython-3.3-999999.svg?style=flat-square"/> <img src="https://img.shields.io/badge/Git-2.43-999999.svg?style=flat-square"/>
 
 
 
