@@ -29,11 +29,14 @@ make it 50 times faster.
 **Contents** (3.5 hours, including a break)
 
 * [Before you start](#before-you-start) (10 min)
-* [1. Measure first](#1-measure-first) (25 min)
-* [2. Vectorization with numpy](#2-vectorization-with-numpy) (60 min)
+* [1. Measure first](#1-measure-first) (30 min)
+* [2. Vectorization with numpy](#2-vectorization-with-numpy) (55 min)
 * [3. When vectorization is not enough: Numba](#3-when-vectorization-is-not-enough-numba) (40 min)
-* [4. Cython](#4-cython) (30 min)
-* [5. Which tool when?](#5-which-tool-when) (25 min)
+* [4. Cython](#4-cython) (20 min)
+* [5. Many independent tasks: several processes](#5-many-independent-tasks-several-processes) (15 min)
+* [6. Which tool when?](#6-which-tool-when) (20 min)
+
+Exercises marked ⋆ are for the fastest, or for later.
 
 The timings given in this lesson were measured on one laptop: yours will be
 different, but the ratios between methods should be similar.
@@ -47,8 +50,9 @@ different, but the ratios between methods should be similar.
 Before you start
 -------------------------------------------------------------------------------
 
-Install Numba and Cython in the course environment, and create a folder for
-the lesson:
+Numba and Cython were installed at the beginning of the previous lesson
+(*Update your environment*); if not, install them now, from a terminal. Then
+create a folder for the lesson:
 
 ``` bash
 (base) $ conda activate sci
@@ -82,9 +86,30 @@ automatically when their file changes:
 1. Measure first
 -------------------------------------------------------------------------------
 
-Here is the straightforward simulation: for each spring, a loop over time
-steps (the same equation as in the previous lesson, solved with a simple
-step-by-step method). Save it in a file `springs.py`:
+### The problem
+
+The lab designs springs with a stiffness k between 10 and 30 N/m. For each
+design, it wants to know where a 0.2 kg mass, released from 5 cm, is after
+2 seconds, and later how long it takes to come to rest. In the previous
+lesson, `solve_ivp` solved the equation of **one** spring. Here, we write the
+simulation ourselves, with the simplest method, to see how the way we write
+it changes its speed.
+
+**The method.** Time is cut into small steps `dt` (1 ms). At each step:
+
+1. compute the acceleration from the forces: `a = −(c v + k x) / m`
+   (Newton's law, previous lesson);
+2. update the velocity: `v ← v + a dt` (the acceleration is the rate of
+   change of the velocity);
+3. update the position: `x ← x + v dt` (the velocity is the rate of change of
+   the position).
+
+Repeated 2000 times, this gives the position after 2 s. (This is the
+*semi-implicit Euler* method: simple, and stable for oscillators if `dt` is
+small compared with the period.)
+
+Here is the straightforward version: for each spring, a loop over time steps.
+Save it in a file `springs.py`:
 
 ``` python
 """Simulate many damped springs: several implementations."""
@@ -129,11 +154,54 @@ more reliable measure:
 # 640 ms ± 10 ms per loop (mean ± std. dev. of 7 runs, 1 loop each)
 ```
 
-Before optimizing, two rules:
+### Where does the time go? The profiler
 
-1. **Find where the time goes.** In a real program, the slow part is rarely
-   where you think. `%prun my_function()` (the *profiler*) lists the time
-   spent in each function. Optimize only what matters.
+In a real program, the slow part is rarely where you think. The **profiler**
+measures the time spent in each function. Let's write a small "report" that
+simulates the springs, then computes statistics:
+
+``` python
+def statistics(final):
+    return np.mean(final), np.std(final)
+
+def design_report(k):
+    final = simulate_python(k)
+    return statistics(final)
+
+%prun -s cumulative design_report(np.linspace(10, 30, 300))
+#    ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+#         1    0.000    0.000    0.225    0.225 <string>:1(<module>)
+#         1    0.000    0.000    0.224    0.224 ...:5(design_report)
+#         1    0.224    0.224    0.224    0.224 springs.py:6(simulate_python)
+#         1    0.000    0.000    0.000    0.000 ...:3(statistics)
+```
+
+`cumtime` is the total time spent in a function, including the functions it
+calls; `tottime`, the time in its own code only. Here, everything is in
+`simulate_python`: optimizing `statistics` would be useless. (Outside
+IPython: `python -m cProfile -s cumtime script.py`.)
+
+### Memory
+
+Speed is not the only resource: memory can be the limit too. Each array knows
+its size in bytes:
+
+``` python
+a = np.zeros(1_000_000)
+a.nbytes, a.dtype
+# (8000000, dtype('float64'))
+a.astype(np.float32).nbytes
+# 4000000
+```
+
+A float64 takes 8 bytes: a million of them, 8 MB. When memory is tight (large
+images, long recordings), `float32` halves it, at the cost of precision (7
+significant digits instead of 16): fine for measurements, risky for long
+computations accumulating errors.
+
+### Two rules
+
+1. **Measure before optimizing**, and optimize only what matters.
 2. **Keep the slow version.** It is your reference: every faster version must
    give the same results. We'll check it with `np.allclose`, which compares
    arrays of floats with a tolerance.
@@ -154,10 +222,38 @@ The numpy version is typically 10 to 30 times faster: the sum is computed by
 compiled code, without a Python loop. This is the whole idea of the next part.
 </details>
 
+**1.2** A colleague's script takes 2 minutes. The profiler shows: 110 s in
+`read_csv`, 8 s in `fit_curve`, 2 s in `plot`. Where would you start? What
+is the best speed-up you can get by optimizing `fit_curve`?
+
+<details><summary>Answer</summary>
+
+Reading the files: 110 s of 120. Even an infinitely fast `fit_curve` would
+save 8 s only (7 %). For reading, faster formats (binary `.npy`, Parquet with
+pandas...) or reading only the needed columns usually help much more than
+optimizing the computation. This limit, *the speed-up is bounded by the part
+you don't optimize*, is known as Amdahl's law.
+</details>
+
 
 
 2. Vectorization with numpy
 -------------------------------------------------------------------------------
+
+### Why is numpy fast?
+
+A Python list of numbers is a list of **pointers** to Python objects
+scattered in memory; for each `+`, Python checks the types of the two objects,
+looks for the right addition, and creates a new object for the result. A
+numpy array is a **single block of memory** containing raw numbers of the same
+type: one operation on the whole array is a loop in compiled C code, without
+any check, which the processor can even run on several numbers at once.
+Hence the rule: **let numpy do the loops**.
+
+> **Coming from MATLAB?** MATLAB users already know vectorization: the same
+> habits apply. One difference: MATLAB compiles loops on the fly, so a loop
+> is not so slow there; in Python, an explicit loop over elements is 10 to
+> 100 times slower than a numpy operation.
 
 ### The idea, on a random walk
 
@@ -232,6 +328,28 @@ np.allclose(simulate_python(k), simulate_numpy(k))
 From 640 ms to 13 ms: **50 times faster**, with the same results. We still
 have a Python loop (2000 steps), but each step now processes 1000 springs in
 compiled code.
+
+### Broadcasting: arrays of different shapes
+
+numpy can combine arrays of different shapes, following simple rules: shapes
+are compared from the **last** dimension; two dimensions are compatible if
+they are equal or if one of them is 1, which is then repeated. For instance,
+to simulate 1000 springs **and** 5 masses at once, a column of masses (shape
+`(5, 1)`) and a row of stiffnesses (shape `(1000,)`) give a table `(5, 1000)`
+of frequencies, without any loop:
+
+``` python
+masses = np.array([0.1, 0.2, 0.3, 0.4, 0.5])[:, np.newaxis]   # shape (5, 1)
+frequencies = np.sqrt(k / masses) / (2 * np.pi)              # shape (5, 1000)
+frequencies.shape
+# (5, 1000)
+frequencies[1, 0]                    # mass 0.2 kg, k = 10 N/m
+# 1.125...
+```
+
+`np.newaxis` adds a dimension of size 1. When shapes are not compatible, numpy
+raises `ValueError: operands could not be broadcast together with shapes...`:
+print the shapes!
 
 ### Memory: views, copies and temporary arrays
 
@@ -370,6 +488,57 @@ example in mind for the next part.
 
 
 
+**2.4** ⋆ *Radioactive decay, by Monte Carlo.* A sample of 100 000 nuclei of
+fluorine-18 (half-life 109.8 min) is followed minute by minute for 300
+minutes: at each step, each remaining nucleus decays with the probability
+`p = 1 − exp(−ln 2 × dt / T½)`. Write a vectorized simulation, where an
+array of booleans says which nuclei are still alive, and compare the final
+number with the exact value `N0 × 0.5^(300/109.8)`. Then think again: do you
+need to simulate each nucleus?
+
+<details><summary>Answer</summary>
+
+``` python
+def decay_numpy(n0, half_life, dt, n_steps, rng):
+    p = 1 - np.exp(-np.log(2) * dt / half_life)
+    remaining = np.empty(n_steps + 1, dtype=np.int64)
+    remaining[0] = n0
+    alive = np.ones(n0, dtype=bool)
+    for i in range(n_steps):
+        alive[alive] = rng.random(alive.sum()) >= p     # survivors of this step
+        remaining[i + 1] = alive.sum()
+    return remaining
+
+rng = np.random.default_rng(0)
+decay_numpy(100_000, 109.8, 1.0, 300, rng)[-1], 100_000 * 0.5 ** (300 / 109.8)
+# (14988, 15049.2...)
+%timeit decay_numpy(100_000, 109.8, 1.0, 300, rng)
+# 225 ms   (approximately)
+```
+
+But the nuclei are identical and independent: the number of decays in a step
+follows a **binomial** law, that numpy draws directly:
+
+``` python
+def decay_binomial(n0, half_life, dt, n_steps, rng):
+    p = 1 - np.exp(-np.log(2) * dt / half_life)
+    remaining = np.empty(n_steps + 1, dtype=np.int64)
+    remaining[0] = n0
+    for i in range(n_steps):
+        remaining[i + 1] = remaining[i] - rng.binomial(remaining[i], p)
+    return remaining
+
+%timeit decay_binomial(100_000, 109.8, 1.0, 300, rng)
+# 0.3 ms   (approximately)
+```
+
+**700 times faster**, with exactly the same statistics. *From Python to Numpy*
+calls this *problem vectorization*: the biggest speed-ups come from
+rethinking the problem, not from optimizing the code.
+</details>
+
+
+
 3. When vectorization is not enough: Numba
 -------------------------------------------------------------------------------
 
@@ -479,6 +648,13 @@ def settle_numba(k, m=0.2, c=0.1, x0=0.05, dt=1e-3, threshold=0.01,
 The body is the pure Python version, with one change: the result is stored in
 a numpy array rather than a list.
 
+**How does it work?** At the first call, Numba looks at the **types** of the
+arguments (here, an array of floats), deduces the type of every variable, and
+translates the function into machine code, as a C compiler would. The next
+calls with the same types reuse this code. This is why Numba only accepts
+code whose types it can deduce: numbers, numpy arrays, and a subset of Python
+and numpy.
+
 ``` python
 from settle_numba import settle_numba
 
@@ -528,9 +704,44 @@ total(pd.DataFrame({"a": [1.0, 2.0]}))
 `df["a"].to_numpy()` instead. Typical use: keep pandas, files and plots in
 normal Python, and put the heavy numerical loop in a small `@njit` function.
 
-> **Several cores.** `@njit(parallel=True)` and `numba.prange` instead of
-> `range` spread independent iterations (here, the springs) over the cores of
-> your processor. Try it on your laptop!
+### Two useful options
+
+**`cache=True`** saves the compiled code on disk, next to your module: the
+next time you start Python, the compilation is skipped. (It only works for
+functions defined in a `.py` file, not in a notebook cell.)
+
+**`parallel=True`** with `prange` instead of `range` spreads the iterations of
+a loop over the **cores** of your processor. The springs are independent: each
+core can handle a share of them.
+
+``` python
+from numba import njit, prange
+
+
+@njit(parallel=True, cache=True)
+def settle_parallel(k, m=0.2, c=0.1, x0=0.05, dt=1e-3, threshold=0.01,
+                    max_steps=100_000):
+    times = np.empty(len(k))
+    for i in prange(len(k)):               # iterations shared between cores
+        x, v, step = x0, 0.0, 0
+        energy0 = 0.5 * k[i] * x0**2
+        while (0.5 * k[i] * x**2 + 0.5 * m * v**2 > threshold**2 * energy0
+               and step < max_steps):
+            a = -(c * v + k[i] * x) / m
+            v = v + a * dt
+            x = x + v * dt
+            step += 1
+        times[i] = step * dt
+    return times
+
+np.allclose(settle_parallel(k100), settle_numba(k100))
+# True
+```
+
+With 4 cores, it can be up to 4 times faster. Only parallelize iterations
+that are **independent**: if two iterations write to the same variable, the
+result becomes unpredictable (a *race condition*). Each iteration here writes
+only its own `times[i]`.
 
 ### Exercises
 
@@ -699,7 +910,101 @@ types automatically when the function is first called.
 
 
 
-5. Which tool when?
+5. Many independent tasks: several processes
+-------------------------------------------------------------------------------
+
+Often, the slow part is not one loop, but many **independent tasks**: analyse
+200 files, run a simulation for 50 parameter sets... Each task can run on its
+own core, in a separate Python **process**, with the standard module
+`concurrent.futures`. Save this script as `parallel_settle.py` (with the
+`settle.py` module of part 3 in the same folder) and run it from a terminal:
+
+``` python
+"""Compute the settling times of many springs on several processes."""
+
+import time
+from concurrent.futures import ProcessPoolExecutor
+
+import numpy as np
+
+from settle import settle_python
+
+
+def main():
+    k = np.linspace(10, 30, 40)
+    chunks = np.array_split(k, 4)                  # 4 independent tasks
+
+    start = time.perf_counter()
+    serial = [settle_python(chunk) for chunk in chunks]
+    print(f"serial:   {time.perf_counter() - start:.2f} s")
+
+    start = time.perf_counter()
+    with ProcessPoolExecutor() as executor:        # one process per core
+        parallel = list(executor.map(settle_python, chunks))
+    print(f"parallel: {time.perf_counter() - start:.2f} s")
+
+    print("same results:", np.allclose(np.concatenate(serial), np.concatenate(parallel)))
+
+
+if __name__ == "__main__":
+    main()
+```
+
+``` bash
+(sci) $ python parallel_settle.py
+serial:   0.57 s
+parallel: 0.61 s
+same results: True
+```
+
+These timings come from a machine with a **single** core: no gain, and even a
+small loss (starting the processes). With 4 cores, the parallel version would
+take about a quarter of the serial time: try it on your laptop.
+`executor.map(function, tasks)` calls the function on each task, in parallel,
+and returns the results in the same order. Two rules:
+
+* the line `if __name__ == "__main__":` is **mandatory** (on Windows and
+  macOS, each process re-imports the script, which would otherwise start new
+  processes endlessly);
+* the function must be defined in a module (here `settle.py`), not in a
+  notebook cell: run such scripts from the terminal.
+
+Starting processes takes time: it is worth it for tasks of at least a fraction
+of a second each.
+
+### Exercise
+
+**5.1** The case study of the last lesson will analyse one recording per
+spring. Sketch how you would analyse 1000 recording files in parallel with
+`ProcessPoolExecutor`.
+
+<details><summary>Answer</summary>
+
+``` python
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+from springlab import analyse_one_file      # a function: file name -> results
+
+
+def main():
+    files = sorted(Path("recordings").glob("*.csv"))
+    with ProcessPoolExecutor() as executor:
+        results = list(executor.map(analyse_one_file, files))
+
+
+if __name__ == "__main__":
+    main()
+```
+
+One task per file, in a module, called from a script with the `__main__`
+guard. Measure first, though: if each file takes 1 ms, the cost of the
+processes is larger than the gain.
+</details>
+
+
+
+6. Which tool when?
 -------------------------------------------------------------------------------
 
 Our results, on the same laptop:
@@ -725,6 +1030,8 @@ A decision guide, from the simplest to the most demanding:
 5. **Cython** when you need to distribute compiled code in a package, call
    existing C or C++ libraries, or control everything precisely. More work,
    and a compiler.
+6. **Many independent tasks** (files, parameter sets)? Several **processes**
+   with `concurrent.futures`, whatever the method used inside each task.
 
 And beyond: several cores (`numba.prange`, `multiprocessing`,
 `concurrent.futures`), or graphics cards (CuPy, JAX, PyTorch) for very
@@ -732,7 +1039,7 @@ large array computations.
 
 ### Exercise
 
-**5.1** For each situation, which approach would you try first?
+**6.1** For each situation, which approach would you try first?
 
 1. A script reading 200 CSV files and computing their means takes 3 seconds.
 2. A simulation of 10⁶ particles, where each step updates all the positions

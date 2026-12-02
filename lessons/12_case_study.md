@@ -1,4 +1,4 @@
-# Putting it all together: quality control of a production
+# Putting it all together: investigating a production
 **Pascal Helson** - [pascal.helson@u-bordeaux.fr](mailto:pascal.helson@u-bordeaux.fr)  
 Lecture notes from the scientific Python crash course, advanced part.  
 This work is licensed under [Creative Commons Attribution 4.0 International
@@ -8,56 +8,74 @@ License](http://creativecommons.org/licenses/by/4.0/).
 Objectives
 -------------------------------------------------------------------------------
 
-This last session puts everything together on a realistic case study:
+This last session puts everything together on a realistic case study, close
+to what you do in your own work: data spread over several tables and many
+files, a physical model, measurements with uncertainties, a problem to
+understand, and a report to deliver. We will use:
 
-* a **reminder of pandas**, to handle tables of data;
-* a **complete analysis**, from raw recordings to a report, using what we've
-  seen: SciPy to measure, numpy to compute, matplotlib to plot, tests to
-  trust the results, a script to automate, and Git to keep track.
+* **pandas**, to organise, clean, merge and summarize tables (with a detailed
+  reminder first);
+* **SciPy**, to measure each spring from its recording, with uncertainties;
+* **tests**, to trust the analysis before running it on everything;
+* **statistics, regression and a little machine learning**, to find the
+  **cause** of a problem in the data;
+* a **script**, to automate the report, and **Git**, to keep track of it.
 
 **The end of the story.** *The spring lab* has received the first production:
 36 springs, made of three materials (steel, bronze, titanium), in two batches.
-Each spring was tested on the bench of the SciPy lesson: a mass of 0.2 kg,
-released, filmed while it oscillates. The production manager asks three
-questions: **Which springs are within specifications? Is there a problem with
-a batch or a material? Can we trust the measurements?** You have one
-afternoon.
+For each spring, the workshop measured the wire diameter and the coil
+diameter, and the test bench recorded its oscillation with a mass of 0.2 kg
+(as in the SciPy lesson). The production manager asks: **Which springs are
+within specifications? If some are not, why? Can we trust the
+measurements?** You have one afternoon.
 
-**Contents** (3.5 hours, including a break)
+**Contents** (3.5 hours, including a break; exercises marked ⋆ are for the
+fastest, or for later)
 
 * [Before you start](#before-you-start) (10 min)
 * [Part 1. A reminder of pandas](#part-1-a-reminder-of-pandas) (45 min)
-* [Part 2. Case study](#part-2-case-study) (2 h)
-* [Going further](#going-further) (for the fastest, or at home)
+* [Part 2. The physics of a spring design](#part-2-the-physics-of-a-spring-design) (15 min)
+* [Part 3. From one recording to a stiffness](#part-3-from-one-recording-to-a-stiffness) (25 min)
+* [Part 4. The whole production](#part-4-the-whole-production) (25 min)
+* [Part 5. Investigation: what went wrong?](#part-5-investigation-what-went-wrong) (40 min)
+* [Part 6. The report, automated and versioned](#part-6-the-report-automated-and-versioned) (25 min)
+* [Going further](#going-further)
 
 > **Copying the examples**: the Python blocks can be pasted in IPython,
-> Spyder or a notebook; results are shown as comments. The scripts are saved
-> in files and run from the shell.
+> Spyder or a notebook; results are shown as comments. A notebook cell only
+> displays the value of its last line. The scripts are saved in files and run
+> from the shell.
 
 
 
 Before you start
 -------------------------------------------------------------------------------
 
-Create a folder for the project, make it a Git repository from the start
-(previous lesson), and install the packages if needed:
+Check your environment (section *Update your environment* of the SciPy
+lesson), create a folder for the project, and make it a **Git repository**
+from the start (Git lesson):
 
 ``` bash
 (base) $ conda activate sci
-(sci) $ conda install pandas openpyxl pytest
 (sci) $ cd Documents/python-course
 (sci) $ mkdir spring-production
 (sci) $ cd spring-production
 (sci) $ git init
 ```
 
-Save this script as `generate_batch.py` and run it: it creates the recordings
-of the production (folder `recordings/`), the description of the springs
-(`springs.csv`), and the specifications (`specifications.csv`). As usual, the
-truth is hidden inside: don't read it too carefully!
+Save this script as `generate_production.py` and run it. It creates:
+
+* `designs.csv`: the design of the three products (material, wire, coils,
+  tolerance);
+* `springs.csv`: one row per spring, with its batch, the supplier of its wire,
+  its measured dimensions, the operator and the date of the test;
+* `recordings/`: one recording of the test bench per spring.
+
+As usual, the truth is hidden in the script: try not to read it too
+carefully before the end!
 
 ``` python
-"""Generate the test bench recordings of a production of springs."""
+"""Generate the data of a production of springs: design, test bench recordings."""
 
 from pathlib import Path
 
@@ -68,17 +86,32 @@ rng = np.random.default_rng(seed=12)
 folder = Path("recordings")
 folder.mkdir(exist_ok=True)
 
-nominal = {"steel": 20.0, "bronze": 12.0, "titanium": 16.0}     # k in N/m
+# Design of the three products: material, shear modulus of the wire (GPa),
+# wire diameter d (mm), coil diameter D (mm), number of active coils n
+designs = pd.DataFrame({
+    "material": ["steel", "bronze", "titanium"],
+    "shear_modulus_GPa": [79.0, 45.0, 44.0],
+    "wire_diameter_mm": [0.50, 0.50, 0.50],
+    "coil_diameter_mm": [10.0, 10.0, 10.0],
+    "active_coils": [30, 29, 21],
+    "tolerance": [0.05, 0.05, 0.05],
+})
+designs.to_csv("designs.csv", index=False)
+
 rows = []
 for i in range(1, 37):
     spring = f"S{i:02d}"
-    material = ["steel", "bronze", "titanium"][(i - 1) % 3]
+    design = designs.iloc[(i - 1) % 3]
     batch = "B1" if i <= 18 else "B2"
-    mass = 0.2
-    k = nominal[material] * rng.normal(1, 0.015)
-    if material == "titanium" and batch == "B2":
-        k *= 0.92                                   # a production problem...
-    c = rng.uniform(0.06, 0.12)
+    supplier = "Northwire" if (design.material == "titanium" and batch == "B2") else "Wireco"
+    d = rng.normal(0.490 if supplier == "Northwire" else 0.500, 0.002)   # measured wire
+    D = rng.normal(10.0, 0.03)                                           # measured coil
+    if spring == "S25":
+        D = 10.21                                   # a badly wound spring
+    G = design.shear_modulus_GPa * 1e9
+    k = G * (d / 1000) ** 4 / (8 * (D / 1000) ** 3 * design.active_coils)
+    k *= rng.normal(1, 0.004)                       # small manufacturing variations
+    mass, c = 0.2, rng.uniform(0.06, 0.12)
     t = np.concatenate([[0], np.cumsum(rng.uniform(0.02, 0.05, 500))])
     gamma = c / (2 * mass)
     wd = np.sqrt(k / mass - gamma**2)
@@ -87,147 +120,266 @@ for i in range(1, 37):
         position = rng.normal(0, 0.3, t.size)       # the sensor was unplugged
     np.savetxt(folder / f"{spring}.csv", np.column_stack([t, position]),
                delimiter=",", header="time_s,position_cm", comments="", fmt="%.4f")
-    rows.append({"spring": spring, "material": material, "batch": batch,
-                 "mass_kg": mass, "operator": rng.choice(["Ana", "Ben"])})
+    rows.append({"spring": spring, "material": design.material, "batch": batch,
+                 "wire_supplier": supplier, "wire_diameter_mm": round(d, 4),
+                 "coil_diameter_mm": round(D, 3), "mass_kg": mass,
+                 "operator": rng.choice(["Ana", "Ben"]),
+                 "test_date": f"2026-11-{(i - 1) // 6 + 16:02d}"})
 
-pd.DataFrame(rows).to_csv("springs.csv", index=False)
-pd.DataFrame({"material": list(nominal), "k_nominal": list(nominal.values()),
-              "tolerance": 0.05}).to_csv("specifications.csv", index=False)
-print("Written 36 recordings, springs.csv and specifications.csv")
+springs = pd.DataFrame(rows)
+springs.loc[springs["spring"] == "S12", "coil_diameter_mm"] = np.nan   # forgotten
+springs.to_csv("springs.csv", index=False)
+print("Written designs.csv, springs.csv and 36 recordings")
 ```
 
 ``` bash
-(sci) $ python generate_batch.py
-Written 36 recordings, springs.csv and specifications.csv
+(sci) $ python generate_production.py
+Written designs.csv, springs.csv and 36 recordings
 ```
 
 Create a `.gitignore` containing `__pycache__/`, `*.png` and `*.xlsx` (the
-results will be regenerated by the code), then make a first commit of the
-generator.
+results are regenerated by the code), and commit the generator.
 
 
 
 Part 1. A reminder of pandas
 -------------------------------------------------------------------------------
 
-pandas handles **tables**: rows of observations, named columns of different
-types. The essentials, on our two small tables:
+pandas handles **tables**: one row per observation (here, a spring), named
+columns of different types. This part reviews the operations we'll need,
+on our two tables. Do it in a notebook, and try each exercise before reading
+its answer.
+
+### Reading and looking
 
 ``` python
+import numpy as np
 import pandas as pd
 
 springs = pd.read_csv("springs.csv")
-springs.head(3)
-#   spring  material batch  mass_kg operator
-# 0    S01     steel    B1      0.2      Ana
-# 1    S02    bronze    B1      0.2      Ben
-# 2    S03  titanium    B1      0.2      Ben
-
+designs = pd.read_csv("designs.csv")
 springs.shape
-# (36, 5)
-springs["material"].value_counts()
-# material
-# steel       12
-# bronze      12
-# titanium    12
-# Name: count, dtype: int64
+# (36, 9)
+springs[["spring", "material", "batch", "wire_supplier",
+         "wire_diameter_mm", "coil_diameter_mm"]].head(3)
+#   spring  material batch wire_supplier  wire_diameter_mm  coil_diameter_mm
+# 0    S01     steel    B1        Wireco            0.5000            10.031
+# 1    S02    bronze    B1        Wireco            0.5008             9.982
+# 2    S03  titanium    B1        Wireco            0.5001            10.007
+designs
+#    material  shear_modulus_GPa  wire_diameter_mm  coil_diameter_mm  active_coils  tolerance
+# 0     steel               79.0               0.5              10.0            30       0.05
+# 1    bronze               45.0               0.5              10.0            29       0.05
+# 2  titanium               44.0               0.5              10.0            21       0.05
 ```
 
-**Selecting**: a column by its name, rows with a boolean mask (conditions
-combined with `&`, `|`, with parentheses):
+`df[["a", "b"]]` selects several columns (a list of names); `head(n)` shows
+the first rows. Two commands to run on any new table:
 
 ``` python
-springs[(springs["material"] == "titanium") & (springs["batch"] == "B2")]["spring"].tolist()
+springs.info()
+#  #   Column            Non-Null Count  Dtype
+# ---  ------            --------------  -----
+#  0   spring            36 non-null     str
+#  ...
+#  4   wire_diameter_mm  36 non-null     float64
+#  5   coil_diameter_mm  35 non-null     float64
+#  ...
+springs[["wire_diameter_mm", "coil_diameter_mm"]].describe().round(4)
+#        wire_diameter_mm  coil_diameter_mm
+# count           36.0000           35.0000
+# mean             0.4983           10.0071
+# std              0.0049            0.0428
+# min              0.4860            9.9610
+# ...
+# max              0.5039           10.2100
+```
+
+`info()` reveals that **one coil diameter is missing** (35 values for 36
+springs), and `describe()` that one spring has a much larger coil than the
+others (10.21 mm, for a mean of 10.007). Two things to remember for later.
+
+### Selecting rows
+
+Rows are selected with **boolean masks**, combined with `&` (and), `|` (or)
+and `~` (not), with parentheses:
+
+``` python
+springs[springs["coil_diameter_mm"].isna()]["spring"].tolist()
+# ['S12']
+titanium_b2 = springs[(springs["material"] == "titanium") & (springs["batch"] == "B2")]
+titanium_b2["spring"].tolist()
 # ['S21', 'S24', 'S27', 'S30', 'S33', 'S36']
 ```
 
-**Counting and crossing**: `pd.crosstab` counts the rows for each pair of
-values; `groupby` computes statistics for each group (we'll use it on the
-results):
+### Counting and summarizing
 
 ``` python
-pd.crosstab(springs["batch"], springs["material"])
-# material  bronze  steel  titanium
-# batch
-# B1             6      6         6
-# B2             6      6         6
+springs["wire_supplier"].value_counts()
+# wire_supplier
+# Wireco       30
+# Northwire     6
+# Name: count, dtype: int64
+
+pd.crosstab(springs["material"], springs["wire_supplier"])
+# wire_supplier  Northwire  Wireco
+# material
+# bronze                 0      12
+# steel                  0      12
+# titanium               6       6
+
+springs.groupby("wire_supplier")["wire_diameter_mm"].agg(["mean", "std", "count"]).round(4)
+#                  mean     std  count
+# wire_supplier
+# Northwire      0.4884  0.0020      6
+# Wireco         0.5003  0.0021     30
 ```
 
-**Merging** two tables on a common column, like a VLOOKUP in a spreadsheet:
+`groupby(column)` splits the table into groups, one per value of the column,
+and the following operation is computed in each group. Already a clue: the
+wire of *Northwire*, used for some titanium springs, is thinner.
+
+### Merging tables
+
+The design of each spring is in another table. `merge` brings it, matching
+the rows on a common column (like a `VLOOKUP` in a spreadsheet). Both tables
+have columns `wire_diameter_mm` and `coil_diameter_mm` (measured in
+`springs`, designed in `designs`): `suffixes` renames them to avoid confusion.
 
 ``` python
-specifications = pd.read_csv("specifications.csv")
-specifications
-#    material  k_nominal  tolerance
-# 0     steel       20.0       0.05
-# 1    bronze       12.0       0.05
-# 2  titanium       16.0       0.05
-
-springs.merge(specifications, on="material").head(3)
-#   spring  material batch  mass_kg operator  k_nominal  tolerance
-# 0    S01     steel    B1      0.2      Ana       20.0       0.05
-# 1    S02    bronze    B1      0.2      Ben       12.0       0.05
-# 2    S03  titanium    B1      0.2      Ben       16.0       0.05
+table = springs.merge(designs, on="material", suffixes=("", "_design"))
+table[["spring", "material", "wire_diameter_mm", "wire_diameter_mm_design",
+       "active_coils"]].head(3)
+#   spring  material  wire_diameter_mm  wire_diameter_mm_design  active_coils
+# 0    S01     steel            0.5000                      0.5            30
+# 1    S02    bronze            0.5008                      0.5            29
+# 2    S03  titanium            0.5001                      0.5            21
 ```
 
-The nominal stiffness k of each spring is now on its row, ready to be compared
-with the measured one.
+### New columns
+
+Columns are computed like numpy arrays, row by row:
+
+``` python
+table["wire_error"] = table["wire_diameter_mm"] / table["wire_diameter_mm_design"] - 1
+(100 * table.groupby(["material", "batch"])["wire_error"].mean()).round(2)
+# material  batch
+# bronze    B1       0.09
+#           B2       0.08
+# steel     B1      -0.22
+#           B2       0.14
+# titanium  B1       0.18
+#           B2      -2.31
+# Name: wire_error, dtype: float64
+```
+
+The wire of the titanium springs of batch B2 is 2.3 % thinner than designed;
+everything else is within 0.3 %.
 
 ### Exercises
 
-**P1.** How many springs did each operator test, for each material?
+**P1.** How many springs did each operator test, in each batch?
 
 <details><summary>Answer</summary>
 
 ``` python
-pd.crosstab(springs["operator"], springs["material"])
+pd.crosstab(springs["operator"], springs["batch"])
+# batch     B1  B2
+# operator
+# Ana       12   8
+# Ben        6  10
 ```
 
-`pd.crosstab(a, b)` is a shortcut for
-`springs.groupby([a, b]).size().unstack()`.
+(`springs.groupby(["operator", "batch"]).size().unstack()` gives the same
+table.)
 </details>
 
-**P2.** Add to `springs` a column `k_min` and a column `k_max`: the limits of
-the stiffness allowed for each spring (nominal ± tolerance).
+**P2.** Convert the column `test_date` into real dates with
+`pd.to_datetime`, and count the springs tested each day.
 
 <details><summary>Answer</summary>
 
 ``` python
-table = springs.merge(specifications, on="material")
-table["k_min"] = table["k_nominal"] * (1 - table["tolerance"])
-table["k_max"] = table["k_nominal"] * (1 + table["tolerance"])
-table[["spring", "material", "k_min", "k_max"]].head(3)
-#   spring  material  k_min  k_max
-# 0    S01     steel   19.0   21.0
-# 1    S02    bronze   11.4   12.6
-# 2    S03  titanium   15.2   16.8
+springs["test_date"] = pd.to_datetime(springs["test_date"])
+springs.groupby(springs["test_date"].dt.day)["spring"].count()
+# test_date
+# 16    6
+# 17    6
+# ...
+# 21    6
 ```
 
-Operations between columns are computed row by row, like numpy arrays.
+Six springs a day, from November 16 to 21. Real dates allow sorting, filtering
+by period, and give access to `.dt.day`, `.dt.month`, `.dt.day_name()`...
 </details>
 
-**P3.** List the springs of batch B2 tested by Ana, sorted by material.
+**P3.** Which two springs have the largest coil diameters?
 
 <details><summary>Answer</summary>
 
 ``` python
-selection = springs[(springs["batch"] == "B2") & (springs["operator"] == "Ana")]
-selection.sort_values("material")
+springs.sort_values("coil_diameter_mm", ascending=False).head(2)[["spring", "coil_diameter_mm"]]
+#    spring  coil_diameter_mm
+# 24    S25            10.210
+# 15    S16            10.042
+```
+
+S25 stands out: 10.21 mm, more than 4 standard deviations above the mean.
+</details>
+
+**P4.** What would `springs["coil_diameter_mm"].mean()` give if pandas didn't
+ignore the missing value? How do you fill the missing coil diameter of S12
+with the design value (10.0 mm)? Should you?
+
+<details><summary>Answer</summary>
+
+pandas statistics ignore `NaN` by default (numpy's `np.mean` would return
+`nan`). To fill it:
+
+``` python
+filled = springs["coil_diameter_mm"].fillna(10.0)
+```
+
+But filling a missing **measurement** with the design value hides the fact
+that it was not measured. Better: keep `NaN`, report it, and ask the workshop
+to measure S12 again. Fill missing values only when you can justify it, and
+say so.
+</details>
+
+**P5.** ⋆ Build a table with the mean wire diameter for each material
+(rows) and each batch (columns).
+
+<details><summary>Answer</summary>
+
+``` python
+springs.pivot_table(values="wire_diameter_mm", index="material",
+                    columns="batch", aggfunc="mean").round(4)
 ```
 </details>
 
 
 
-Part 2. Case study
+Part 2. The physics of a spring design
 -------------------------------------------------------------------------------
 
-### Step 1: from one recording to two numbers
+What stiffness should each spring have? For a helical spring (a wire wound
+in a helix), the theory of elasticity gives:
 
-The lesson on SciPy gave us the method: estimate the frequency with an FFT
-(after interpolation on a regular grid), then fit a damped oscillation to get
-the frequency `f` and the damping rate `γ` precisely, and finally
-`k = m ((2π f)² + γ²)` and `c = 2 m γ`. Let's turn it into **functions**, in a
-module `springlab.py`:
+> k = G d⁴ / (8 D³ n)
+
+* **G** is the *shear modulus* of the material (in Pa): how much it resists
+  twisting, since a stretched spring actually twists its wire;
+* **d** is the diameter of the wire, **D** the diameter of the coil, both in
+  metres;
+* **n** is the number of active coils.
+
+Note the powers: k varies as the **fourth** power of the wire diameter. A
+wire 2 % thinner gives a spring about 8 % softer (0.98⁴ ≈ 0.92)! And k varies
+as the inverse of the cube of the coil diameter.
+
+Create the module `springlab.py`, which will contain all the functions of the
+project. Its first function applies the formula, with the units of our tables
+(GPa and mm):
 
 ``` python
 """Measure the stiffness and damping of springs from test bench recordings."""
@@ -238,6 +390,15 @@ import numpy as np
 import pandas as pd
 from scipy import fft, optimize
 from scipy.interpolate import CubicSpline
+
+
+def stiffness_from_geometry(shear_modulus_GPa, wire_diameter_mm, coil_diameter_mm,
+                            active_coils):
+    """Theoretical stiffness (N/m) of a helical spring: k = G d⁴ / (8 D³ n)."""
+    G = shear_modulus_GPa * 1e9
+    d = wire_diameter_mm / 1000
+    D = coil_diameter_mm / 1000
+    return G * d**4 / (8 * D**3 * active_coils)
 
 
 def load_recording(filename):
@@ -260,73 +421,201 @@ def damped(t, A, gamma, f, phi):
     return A * np.exp(-gamma * t) * np.cos(2 * np.pi * f * t + phi)
 
 
-def fit_oscillation(t, x):
-    """Fit a damped oscillation; return its parameters and the R² of the fit.
+def fit_oscillation(t, x, noise=0.3):
+    """Fit a damped oscillation to a recording.
+
+    Parameters
+    ----------
+    t, x : numpy.ndarray
+        Times (s) and positions (cm).
+    noise : float
+        Uncertainty of each position (cm).
 
     Returns
     -------
     dict
-        amplitude (cm), gamma (1/s), frequency (Hz) and r2.
+        gamma (1/s), frequency (Hz), their uncertainties, and the reduced
+        chi-square and R² of the fit.
     """
     p0 = [np.abs(x[:20]).max(), 0.2, main_frequency(t, x), 0.0]
-    params, _ = optimize.curve_fit(damped, t, x, p0=p0, maxfev=5000)
+    sigma = np.full(t.size, noise)
+    params, covariance = optimize.curve_fit(damped, t, x, p0=p0, sigma=sigma,
+                                            absolute_sigma=True, maxfev=5000)
+    errors = np.sqrt(np.diag(covariance))
     residuals = x - damped(t, *params)
+    chi2 = np.sum((residuals / noise) ** 2) / (t.size - 4)
     r2 = 1 - np.sum(residuals**2) / np.sum((x - x.mean())**2)
-    A, gamma, f, phi = params
-    return {"amplitude": abs(A), "gamma": abs(gamma), "frequency": abs(f), "r2": r2}
+    return {"gamma": abs(params[1]), "gamma_err": errors[1],
+            "frequency": abs(params[2]), "frequency_err": errors[2],
+            "chi2": chi2, "r2": r2}
 
 
 def stiffness_and_damping(frequency, gamma, mass):
-    """Return k (N/m) and c (kg/s) from the measured frequency and damping."""
+    """Return k (N/m) and c (kg/s) from the measured frequency and damping rate."""
     omega_d = 2 * np.pi * frequency
     k = mass * (omega_d**2 + gamma**2)
     c = 2 * mass * gamma
     return k, c
 
 
+def analyse_recording(filename, mass):
+    """Analyse one recording: return k, its uncertainty, c and the quality of the fit."""
+    t, x = load_recording(filename)
+    fit = fit_oscillation(t, x)
+    k, c = stiffness_and_damping(fit["frequency"], fit["gamma"], mass)
+    k_err = k * 2 * fit["frequency_err"] / fit["frequency"]
+    return {"k": k, "k_err": k_err, "c": c, "chi2": fit["chi2"], "r2": fit["r2"]}
+
+
 def analyse_folder(folder, springs):
-    """Analyse all the recordings of a folder; return one row per spring."""
+    """Analyse the recordings of all the springs; return one row per spring."""
     rows = []
     for spring in springs.itertuples():
-        t, x = load_recording(Path(folder) / f"{spring.spring}.csv")
-        fit = fit_oscillation(t, x)
-        k, c = stiffness_and_damping(fit["frequency"], fit["gamma"], spring.mass_kg)
-        rows.append({"spring": spring.spring, "k": k, "c": c, "r2": fit["r2"]})
+        result = analyse_recording(Path(folder) / f"{spring.spring}.csv", spring.mass_kg)
+        rows.append({"spring": spring.spring, **result})
     return pd.DataFrame(rows)
 ```
 
-A few remarks:
-
-* each function does **one thing**, and can be tested alone;
-* `fit_oscillation` also returns the **R²** of the fit, the fraction of the
-  variance of the data explained by the model (1 = perfect, 0 = no better
-  than a constant). This is our tool to detect bad measurements;
-* `power[1:].argmax() + 1` skips the frequency 0 of the spectrum (the mean of
-  the signal), which could hide the oscillation in a noisy recording;
-* `itertuples()` loops over the rows of a DataFrame: `spring.spring` and
-  `spring.mass_kg` are the values of the row.
-
-Try it on the first spring:
+(We'll use the other functions in the next parts.) The **nominal** stiffness of
+each product follows from its design:
 
 ``` python
-from springlab import load_recording, fit_oscillation, stiffness_and_damping
+from springlab import stiffness_from_geometry
+
+designs["k_nominal"] = stiffness_from_geometry(
+    designs["shear_modulus_GPa"], designs["wire_diameter_mm"],
+    designs["coil_diameter_mm"], designs["active_coils"])
+designs[["material", "k_nominal"]].round(2)
+#    material  k_nominal
+# 0     steel      20.57
+# 1    bronze      12.12
+# 2  titanium      16.37
+```
+
+The function works on whole columns at once: numpy and pandas operations are
+vectorized. The tolerance of the specifications is ±5 % around these values.
+
+### Exercises
+
+**2.1** By how much does k change if the wire diameter is 1 % too large? If
+the coil diameter is 1 % too large?
+
+<details><summary>Answer</summary>
+
+``` python
+stiffness_from_geometry(79, 0.505, 10, 30) / stiffness_from_geometry(79, 0.5, 10, 30) - 1
+# 0.0406...                    # +4 %
+stiffness_from_geometry(79, 0.5, 10.1, 30) / stiffness_from_geometry(79, 0.5, 10, 30) - 1
+# -0.0294...                   # -3 %
+```
+
+The powers of the formula become the factors of the relative errors: 4 for d,
+−3 for D. The wire diameter is the most critical dimension of the production.
+</details>
+
+**2.2** With the measured dimensions of each spring, compute its
+**expected** stiffness (column `k_expected` of `table`, built in Part 1).
+
+<details><summary>Answer</summary>
+
+``` python
+table["k_expected"] = stiffness_from_geometry(
+    table["shear_modulus_GPa"], table["wire_diameter_mm"],
+    table["coil_diameter_mm"], table["active_coils"])
+table[["spring", "k_expected"]].head(3).round(2)
+```
+
+S12 gets `NaN`: its coil diameter is missing. Missing values propagate through
+computations, which is safer than inventing a value.
+</details>
+
+
+
+Part 3. From one recording to a stiffness
+-------------------------------------------------------------------------------
+
+The method is the one of the SciPy lesson, now packed into functions of
+`springlab.py`:
+
+1. `main_frequency`: interpolate the recording on a regular grid, and find the
+   frequency of the highest peak of its spectrum (the starting value of the
+   fit);
+2. `fit_oscillation`: fit the damped oscillation
+   `x(t) = A e^(−γt) cos(2πft + φ)` with `curve_fit`, using the noise of the
+   camera (0.3 cm) as uncertainty of each point. It returns γ, f, their
+   uncertainties, the reduced **χ²** and the **R²** of the fit;
+3. `stiffness_and_damping`: `k = m ((2πf)² + γ²)` and `c = 2mγ`;
+4. `analyse_recording`: all of this for one file, with the uncertainty of k
+   (k varies as f², so its relative uncertainty is twice that of f).
+
+Two indicators of quality: the reduced χ² compares the residuals with the
+expected noise (≈ 1 for a good model); the R² is the fraction of the variance
+of the data explained by the model (1: perfect; 0: no better than a
+constant).
+
+``` python
+import matplotlib.pyplot as plt
+
+from springlab import analyse_recording, damped, fit_oscillation, load_recording
 
 t, x = load_recording("recordings/S01.csv")
 fit = fit_oscillation(t, x)
-fit
-# {'amplitude': 4.976..., 'gamma': 0.280..., 'frequency': 1.590..., 'r2': 0.935...}
-stiffness_and_damping(fit["frequency"], fit["gamma"], 0.2)
-# (19.98..., 0.112...)
+{name: round(value, 4) for name, value in fit.items()}
+# {'gamma': 0.1765, 'gamma_err': 0.0034, 'frequency': 1.6081,
+#  'frequency_err': 0.0006, 'chi2': 0.9943, 'r2': 0.9591}
+analyse_recording("recordings/S01.csv", mass=0.2)
+# {'k': 20.42..., 'k_err': 0.0139..., 'c': 0.0705..., 'chi2': 0.994..., 'r2': 0.959...}
 ```
 
-S01, a steel spring, has k = 19.98 N/m, for a nominal value of 20 N/m.
+S01, a steel spring, has k = 20.42 ± 0.01 N/m, for a nominal value of 20.57:
+−0.7 %, within the tolerance.
 
-### Step 2: can we trust it? Tests
+### Exercises
+
+**3.1** Plot the recording of S01 with the fitted model, and the residuals
+below.
+
+<details><summary>Answer</summary>
+
+``` python
+from scipy import optimize
+from springlab import main_frequency
+
+p0 = [np.abs(x[:20]).max(), 0.2, main_frequency(t, x), 0.0]
+params, _ = optimize.curve_fit(damped, t, x, p0=p0)
+fig, axes = plt.subplots(2, 1, figsize=(10, 5), sharex=True)
+axes[0].plot(t, x, ".", markersize=2)
+axes[0].plot(t, damped(t, *params))
+axes[1].plot(t, x - damped(t, *params), ".", markersize=2)
+axes[1].set_xlabel("Time (s)")
+```
+
+Residuals without structure, of the size of the noise: the model is good.
+</details>
+
+**3.2** Is the uncertainty of k (0.014 N/m) the whole story? What other
+sources of error can you think of?
+
+<details><summary>Answer</summary>
+
+The 0.014 N/m only reflects the noise of the camera. Other sources: the mass
+(known within ±1 g, i.e. 0.5 %, directly propagated to k), the calibration of
+the camera's time base, the temperature of the spring... Here, the
+uncertainty on the mass would dominate: always list the sources of error, and
+estimate the largest ones.
+</details>
+
+
+
+Part 4. The whole production
+-------------------------------------------------------------------------------
+
+### Tests first
 
 Before analysing 36 springs and sending a report, check the functions on cases
-where we **know** the answer: a synthetic recording generated with known
-parameters, a recording containing only noise, and the formula of an
-undamped spring. Create `test_springlab.py`:
+where we **know** the answer: the geometry formula, a synthetic recording with
+known parameters, a recording containing only noise. Create
+`test_springlab.py`:
 
 ``` python
 """Tests for springlab.py."""
@@ -335,13 +624,23 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from springlab import damped, fit_oscillation, analyse_folder, stiffness_and_damping
+from springlab import (analyse_folder, damped, fit_oscillation,
+                       stiffness_and_damping, stiffness_from_geometry)
 
 
 def synthetic(gamma=0.25, f=1.6, noise=0.3, seed=0):
+    """A recording with known parameters, irregular times and noise."""
     rng = np.random.default_rng(seed)
     t = np.concatenate([[0], np.cumsum(rng.uniform(0.02, 0.05, 500))])
     return t, damped(t, 5.0, gamma, f, 0.0) + rng.normal(0, noise, t.size)
+
+
+def test_geometry_formula():
+    # steel wire 0.5 mm, coil 10 mm, 30 coils: about 20.6 N/m
+    assert stiffness_from_geometry(79, 0.5, 10, 30) == pytest.approx(20.57, abs=0.01)
+    # k is proportional to d⁴: twice the diameter, 16 times stiffer
+    assert stiffness_from_geometry(79, 1.0, 10, 30) == pytest.approx(
+        16 * stiffness_from_geometry(79, 0.5, 10, 30))
 
 
 def test_fit_recovers_known_parameters():
@@ -349,7 +648,7 @@ def test_fit_recovers_known_parameters():
     fit = fit_oscillation(t, x)
     assert fit["frequency"] == pytest.approx(1.6, rel=0.005)
     assert fit["gamma"] == pytest.approx(0.25, rel=0.05)
-    assert fit["r2"] > 0.9
+    assert fit["chi2"] == pytest.approx(1, abs=0.2)
 
 
 def test_bad_recording_has_low_r2():
@@ -379,304 +678,491 @@ def test_analyse_folder(tmp_path):
 ``` bash
 (sci) $ pytest
 ...
-test_springlab.py ....                                                   [100%]
-
-============================== 4 passed in 0.49s ===============================
+test_springlab.py .....                                                  [100%]
 ```
 
 Note `pytest.approx(..., rel=0.005)`: a relative tolerance of 0.5 %, since a
 fit on noisy data never gives exact values. Commit the module and its tests.
 
-### Step 3: the whole production
+### Analysing all the recordings
 
-`analyse_folder` loops over the springs: try it, and **measure** how long it
-takes (performance lesson: measure first!).
+`analyse_folder` loops over the springs. **Measure** how long it takes
+(performance lesson):
 
 ``` python
 import time
 
-import pandas as pd
-
 from springlab import analyse_folder
 
-springs = pd.read_csv("springs.csv")
 start = time.perf_counter()
 results = analyse_folder("recordings", springs)
-print(time.perf_counter() - start, "s")
+print(f"{time.perf_counter() - start:.2f} s")
 # 0.05 s   (approximately)
 results.head(3).round(3)
-#   spring       k      c     r2
-# 0    S01  19.983  0.112  0.936
-# 1    S02  12.124  0.085  0.947
-# 2    S03  16.187  0.061  0.967
+#   spring       k  k_err      c   chi2     r2
+# 0    S01  20.423  0.014  0.071  0.994  0.959
+# 1    S02  12.236  0.023  0.119  1.066  0.930
+# 2    S03  16.422  0.011  0.067  0.926  0.967
 ```
 
-About 1 ms per spring: no need to optimize anything, even for thousands of
-springs. Look at all the results (`results.round(3)`): one line looks strange.
-Which one?
+About 1.5 ms per spring: no need to optimize anything, even for thousands of
+springs.
 
-### Step 4: the report
+### Status of each spring
 
-Now the script that answers the production manager. It merges the results with
-the description of the springs and the specifications, computes the
-deviation from the nominal stiffness, gives a **status** to each spring, and
-produces a summary, an Excel file and a figure. Create `quality_report.py`:
+Now merge the results with the table of Part 1, and compare each spring with
+its nominal stiffness:
+
+``` python
+table = results.merge(table, on="spring")
+table = table.merge(designs[["material", "k_nominal"]], on="material")
+table["deviation"] = table["k"] / table["k_nominal"] - 1
+table["status"] = "OK"
+table.loc[table["deviation"].abs() > table["tolerance"], "status"] = "REJECTED"
+table.loc[table["r2"] < 0.8, "status"] = "BAD MEASUREMENT"
+table["status"].value_counts()
+# status
+# OK                 28
+# REJECTED            7
+# BAD MEASUREMENT     1
+# Name: count, dtype: int64
+```
+
+The rules are applied in order: by default "OK"; "REJECTED" if the deviation
+exceeds the tolerance; "BAD MEASUREMENT" if the fit is poor, whatever k,
+since it can't be trusted.
+
+### Exercises
+
+**4.1** Which spring is a bad measurement? Look at its k, χ² and R², and plot
+its recording. What happened?
+
+<details><summary>Answer</summary>
+
+``` python
+table.loc[table["status"] == "BAD MEASUREMENT", ["spring", "k", "chi2", "r2"]].round(3)
+#    spring       k   chi2     r2
+# 28    S29  35.592  1.023  0.022
+t29, x29 = load_recording("recordings/S29.csv")
+plt.plot(t29, x29, ".", markersize=2)
+```
+
+S29 is pure noise: no oscillation at all, the sensor was probably unplugged.
+Its "stiffness" (35.6 N/m) is meaningless. Note that its χ² is close to 1: the
+fit found a tiny oscillation hidden in the noise, which "explains" the data as
+well as the noise does. **A good χ² is not enough**: the R² (or the fitted
+amplitude compared with the noise) shows that there is no signal. S29 must be
+**measured again**, not rejected.
+</details>
+
+**4.2** ⋆ The analysis is fast here, but imagine 100 000 recordings per year.
+Using what you learned in the performance lesson, how would you speed it up
+if needed?
+
+<details><summary>Answer</summary>
+
+Measure first: about 1.5 ms per spring, i.e. 2.5 minutes for 100 000: no need.
+If it ever mattered, the recordings are independent: analyse them on several
+cores with `concurrent.futures.ProcessPoolExecutor`, one task per file (see
+the performance lesson), in a script with the `if __name__ == "__main__":`
+guard. And then measure again: reading 100 000 small files may take longer
+than the computations.
+</details>
+
+
+
+Part 5. Investigation: what went wrong?
+-------------------------------------------------------------------------------
+
+Seven springs are rejected. The production manager doesn't only want a list:
+he wants to know **why**, to fix the production.
+
+### Where are the rejected springs?
+
+``` python
+columns = ["spring", "material", "batch", "wire_supplier", "k", "deviation"]
+table.loc[table["status"] == "REJECTED", columns].round(3)
+#    spring  material batch wire_supplier       k  deviation
+# 20    S21  titanium    B2     Northwire  15.051     -0.081
+# 23    S24  titanium    B2     Northwire  14.739     -0.100
+# 24    S25     steel    B2        Wireco  18.948     -0.079
+# 26    S27  titanium    B2     Northwire  14.507     -0.114
+# 29    S30  titanium    B2     Northwire  15.305     -0.065
+# 32    S33  titanium    B2     Northwire  14.679     -0.103
+# 35    S36  titanium    B2     Northwire  15.338     -0.063
+
+valid = table[table["status"] != "BAD MEASUREMENT"]
+(100 * valid.pivot_table(values="deviation", index="material",
+                         columns="batch", aggfunc="mean")).round(1)
+# batch      B1   B2
+# material
+# bronze    0.5  0.7
+# steel    -1.9 -0.2
+# titanium  1.1 -8.8
+```
+
+Two different problems: **all** the titanium springs of batch B2 are 6 to 11 %
+too soft (a systematic problem), and **one** steel spring, S25, is 8 % too
+soft (an isolated problem).
+
+### Is the titanium difference real?
+
+With 6 springs per group, could it be chance? A **statistical test** answers:
+if the two batches had the same mean stiffness, how likely would such a
+difference be? `scipy.stats` provides the classic tests:
+
+``` python
+from scipy import stats
+
+titanium = valid[valid["material"] == "titanium"]
+b1 = titanium.loc[titanium["batch"] == "B1", "k"]
+b2 = titanium.loc[titanium["batch"] == "B2", "k"]
+stats.ttest_ind(b1, b2)
+# TtestResult(statistic=9.05..., pvalue=3.9...e-06, df=10.0)
+stats.mannwhitneyu(b1, b2)
+# MannwhitneyuResult(statistic=36.0, pvalue=0.0021...)
+```
+
+The p-values are tiny: the difference is not due to chance. (The t-test
+assumes normal distributions; the Mann–Whitney test doesn't, and is a safe
+choice for small samples.)
+
+### Measured versus expected
+
+Now compare each measured stiffness with the one **expected from its
+measured geometry** (Part 2):
+
+``` python
+valid = valid.copy()
+valid["k_expected"] = stiffness_from_geometry(
+    valid["shear_modulus_GPa"], valid["wire_diameter_mm"],
+    valid["coil_diameter_mm"], valid["active_coils"])
+for supplier, group in valid.groupby("wire_supplier"):
+    plt.plot(group["k_expected"], group["k"], "o", label=supplier)
+plt.plot([11, 22], [11, 22], "k--")
+plt.xlabel("k expected from the measured geometry (N/m)")
+plt.ylabel("k measured (N/m)")
+plt.legend()
+
+(valid["k"] / valid["k_expected"] - 1).abs().max()
+# 0.0077...
+```
+
+All the springs lie on the diagonal: the measured stiffness agrees with the
+geometry within 0.8 %, including the rejected ones. **The springs are not
+badly made: they are made of a thinner wire**, from the supplier Northwire
+(2.3 % thinner, Part 1, hence about 9 % softer). As for S25, its coil diameter
+is 10.21 mm instead of 10.0: 2 % larger, hence about 6 % softer. The
+geometry explains everything.
+
+### Can the data find the law by themselves?
+
+We used the formula `k = G d⁴ / (8 D³ n)`. Could we have found it from the
+data, as in the SciPy lesson? If `k = C G^α d^β D^δ n^ε`, then taking the
+logarithm gives a **linear** relation:
+
+> log k = log C + α log G + β log d + δ log D + ε log n
+
+which least squares can fit:
+
+``` python
+data = valid.dropna(subset=["coil_diameter_mm"])
+X = np.column_stack([np.log(data["shear_modulus_GPa"]), np.log(data["wire_diameter_mm"]),
+                     np.log(data["coil_diameter_mm"]), np.log(data["active_coils"]),
+                     np.ones(len(data))])
+exponents, *_ = np.linalg.lstsq(X, np.log(data["k"]), rcond=None)
+exponents[:4].round(2)
+# array([ 1.  ,  4.03, -2.97, -1.  ])
+```
+
+The exponents found by the data are 1, 4, −3 and −1: **the formula of the
+helical spring, rediscovered from 34 measurements**. This works because the
+production has some natural variation of each parameter: data with no
+variation teach nothing.
+
+### Exercises
+
+**5.1** S25 is rejected for a deviation of −7.9 %. Is the measurement precise
+enough to be sure? Compare the uncertainty of its k with its distance to the
+tolerance.
+
+<details><summary>Answer</summary>
+
+``` python
+table.loc[table["spring"] == "S25", ["k", "k_err", "k_nominal"]].round(3)
+#         k  k_err  k_nominal
+# 24  18.948  0.023     20.573
+```
+
+The lower limit of the tolerance is 0.95 × 20.57 = 19.54 N/m; S25 is 0.59 N/m
+below, i.e. 25 times its uncertainty. Even adding the uncertainty of the mass
+(0.5 %, i.e. 0.1 N/m), S25 is clearly out of specifications.
+</details>
+
+**5.2** Could the titanium problem come from the **operator** rather than
+from the batch? Check it with a pivot table of the deviation by operator,
+material and batch.
+
+<details><summary>Answer</summary>
+
+``` python
+valid.pivot_table(values="deviation", index="operator",
+                  columns=["material", "batch"], aggfunc="mean").round(3)
+# material bronze         steel        titanium
+# batch        B1     B2     B1     B2       B1     B2
+# operator
+# Ana       0.009  0.023 -0.023  0.011    0.010 -0.094
+# Ben       0.001  0.003  0.003 -0.029    0.013 -0.081
+```
+
+Both operators measured the same large deviation on titanium B2, and nothing
+unusual elsewhere: the problem comes from the batch (its wire), not from the
+operator. Checking possible confounding factors makes a conclusion much more
+solid.
+</details>
+
+**5.3** ⋆ *A little machine learning.* Imagine you didn't know the formula.
+Train a random forest (scikit-learn) to predict the deviation from the
+production data (wire and coil diameters, batch, operator, supplier,
+material), and look at the permutation importance of each feature. Which
+feature does it point to?
+
+<details><summary>Answer</summary>
+
+``` python
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.inspection import permutation_importance
+
+data = valid.dropna(subset=["coil_diameter_mm"])
+features = pd.get_dummies(data[["wire_diameter_mm", "coil_diameter_mm", "batch",
+                                "operator", "wire_supplier", "material"]], dtype=float)
+forest = RandomForestRegressor(n_estimators=300, random_state=0)
+forest.fit(features, data["deviation"])
+importance = permutation_importance(forest, features, data["deviation"],
+                                    n_repeats=10, random_state=0)
+pd.Series(importance.importances_mean, index=features.columns).sort_values(
+    ascending=False).head(3).round(3)
+# wire_diameter_mm           1.489
+# coil_diameter_mm           0.050
+# wire_supplier_Northwire    0.015
+```
+
+The forest points to the wire diameter, far ahead of everything else, then
+the coil diameter: the right causes, found without any physics. It can't give
+the formula, though, nor extrapolate outside the data (see the project on
+machine learning). Physics and data-driven methods complement each other.
+</details>
+
+
+
+Part 6. The report, automated and versioned
+-------------------------------------------------------------------------------
+
+The analysis is done in a notebook; the **report** must be reproducible in
+one command, next month, on the next production. Save this script as
+`quality_report.py`:
 
 ``` python
 """Quality control report of a production of springs."""
 
 import argparse
+import logging
 
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from springlab import analyse_folder
+from springlab import analyse_folder, stiffness_from_geometry
+
+logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 
 
-def classify(results, min_r2=0.8):
-    """Add the relative deviation from the nominal stiffness and a status."""
-    results = results.copy()
-    results["deviation"] = results["k"] / results["k_nominal"] - 1
-    results["status"] = "OK"
-    out = results["deviation"].abs() > results["tolerance"]
-    results.loc[out, "status"] = "REJECTED"
-    results.loc[results["r2"] < min_r2, "status"] = "BAD MEASUREMENT"
-    return results
+def add_expectations(results, springs, designs):
+    """Merge the results with the springs and their design; add k_nominal and k_expected."""
+    table = results.merge(springs, on="spring").merge(
+        designs[["material", "shear_modulus_GPa", "active_coils", "tolerance",
+                 "wire_diameter_mm", "coil_diameter_mm"]],
+        on="material", suffixes=("", "_design"))
+    table["k_nominal"] = stiffness_from_geometry(
+        table["shear_modulus_GPa"], table["wire_diameter_mm_design"],
+        table["coil_diameter_mm_design"], table["active_coils"])
+    table["k_expected"] = stiffness_from_geometry(
+        table["shear_modulus_GPa"], table["wire_diameter_mm"],
+        table["coil_diameter_mm"], table["active_coils"])
+    return table
+
+
+def classify(table, min_r2=0.8):
+    """Add the deviation from the nominal stiffness and a status to each spring."""
+    table = table.copy()
+    table["deviation"] = table["k"] / table["k_nominal"] - 1
+    table["status"] = "OK"
+    table.loc[table["deviation"].abs() > table["tolerance"], "status"] = "REJECTED"
+    table.loc[table["r2"] < min_r2, "status"] = "BAD MEASUREMENT"
+    return table
+
+
+def plot_report(table, filename):
+    """Save the deviations per material and batch, and measured vs expected k."""
+    valid = table[table["status"] != "BAD MEASUREMENT"]
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.5))
+    groups = list(valid.groupby(["material", "batch"]))
+    for position, ((material, batch), group) in enumerate(groups):
+        axes[0].plot([position] * len(group), 100 * group["deviation"], "o", alpha=0.7)
+    axes[0].set_xticks(range(len(groups)), [f"{m}\n{b}" for (m, b), _ in groups])
+    axes[0].axhspan(-5, 5, color="green", alpha=0.1, label="tolerance")
+    axes[0].set_ylabel("Deviation from nominal k (%)")
+    axes[0].legend()
+    for supplier, group in valid.groupby("wire_supplier"):
+        axes[1].plot(group["k_expected"], group["k"], "o", label=supplier)
+    axes[1].plot([11, 22], [11, 22], "k--", linewidth=1)
+    axes[1].set_xlabel("k expected from the geometry (N/m)")
+    axes[1].set_ylabel("k measured (N/m)")
+    axes[1].legend()
+    fig.tight_layout()
+    fig.savefig(filename, dpi=150)
+    plt.close(fig)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Spring quality control.")
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", help="folder with one recording per spring")
     parser.add_argument("springs", help="CSV file describing the springs")
-    parser.add_argument("specifications", help="CSV file of nominal values")
-    parser.add_argument("--output", default="quality_report.xlsx")
+    parser.add_argument("designs", help="CSV file describing the designs")
+    parser.add_argument("--output", default="quality_report.xlsx", help="Excel report")
     args = parser.parse_args()
 
     springs = pd.read_csv(args.springs)
-    specifications = pd.read_csv(args.specifications)
+    designs = pd.read_csv(args.designs)
     results = analyse_folder(args.folder, springs)
-    results = (results.merge(springs, on="spring")
-                      .merge(specifications, on="material"))
-    results = classify(results)
+    logging.info("%d recordings analysed", len(results))
+    table = classify(add_expectations(results, springs, designs))
 
-    print(results["status"].value_counts().to_string(), "\n")
-    print(results[results["status"] != "OK"]
-          [["spring", "material", "batch", "k", "deviation", "r2", "status"]]
-          .round(3).to_string(index=False), "\n")
-    valid = results[results["status"] != "BAD MEASUREMENT"]
-    table = valid.pivot_table(values="deviation", index="material",
-                              columns="batch", aggfunc="mean")
+    print(table["status"].value_counts().to_string(), "\n")
+    columns = ["spring", "material", "batch", "k", "k_expected", "deviation", "r2", "status"]
+    print(table.loc[table["status"] != "OK", columns].round(3).to_string(index=False), "\n")
+    valid = table[table["status"] != "BAD MEASUREMENT"]
+    summary = valid.pivot_table(values="deviation", index="material",
+                                columns="batch", aggfunc="mean")
     print("Mean deviation from nominal (%):")
-    print((100 * table).round(1).to_string())
+    print((100 * summary).round(1).to_string())
 
     with pd.ExcelWriter(args.output) as writer:
-        results.round(4).to_excel(writer, sheet_name="Springs", index=False)
-        table.round(4).to_excel(writer, sheet_name="Material x batch")
-
-    fig, ax = plt.subplots(figsize=(8, 4))
-    for position, (key, group) in enumerate(valid.groupby(["material", "batch"])):
-        ax.plot([position] * len(group), 100 * group["deviation"], "o", alpha=0.7)
-    labels = [f"{m}\n{b}" for m, b in valid.groupby(["material", "batch"]).groups]
-    ax.set_xticks(range(len(labels)), labels)
-    ax.axhspan(-5, 5, color="green", alpha=0.1, label="tolerance")
-    ax.set_ylabel("Deviation from nominal k (%)")
-    ax.legend()
-    fig.tight_layout()
-    fig.savefig("quality_report.png", dpi=150)
-    plt.show()
+        table.round(4).to_excel(writer, sheet_name="Springs", index=False)
+        summary.round(4).to_excel(writer, sheet_name="Material x batch")
+    plot_report(table, "quality_report.png")
+    logging.info("report written in %s and quality_report.png", args.output)
 
 
 if __name__ == "__main__":
     main()
 ```
 
-`classify` applies the rules in order: by default "OK"; "REJECTED" if the
-deviation exceeds the tolerance; "BAD MEASUREMENT" if the fit is poor
-(R² < 0.8), whatever the value of k, since it can't be trusted.
+It reuses the steps of Parts 4 and 5, in functions: `add_expectations`
+(merges and expected stiffnesses), `classify` (deviations and statuses),
+`plot_report` (the two figures). `description=__doc__` reuses the docstring of
+the module as help message; `logging` reports what the script does.
 
 ``` bash
-(sci) $ python quality_report.py recordings springs.csv specifications.csv
+(sci) $ python quality_report.py recordings springs.csv designs.csv
+INFO: 36 recordings analysed
 status
 OK                 28
 REJECTED            7
 BAD MEASUREMENT     1
 
-spring material batch       k  deviation    r2          status
-   S21 titanium    B2  14.835     -0.073 0.946        REJECTED
-   S24 titanium    B2  14.584     -0.089 0.941        REJECTED
-   S25    steel    B2  18.894     -0.055 0.943        REJECTED
-   S27 titanium    B2  14.637     -0.085 0.964        REJECTED
-   S29   bronze    B2 564.298     46.025 0.016 BAD MEASUREMENT
-   S30 titanium    B2  14.724     -0.080 0.959        REJECTED
-   S33 titanium    B2  14.459     -0.096 0.941        REJECTED
-   S36 titanium    B2  14.289     -0.107 0.953        REJECTED
+spring material batch      k  k_expected  deviation    r2          status
+   S21 titanium    B2 15.051      15.144     -0.081 0.948        REJECTED
+   ...
+   S29   bronze    B2 35.592      12.095      1.936 0.022 BAD MEASUREMENT
+   ...
 
 Mean deviation from nominal (%):
 batch      B1   B2
 material
-bronze   -0.5 -0.6
-steel    -0.4 -1.0
-titanium  0.2 -8.8
+bronze    0.5  0.7
+steel    -1.9 -0.2
+titanium  1.1 -8.8
+INFO: report written in quality_report.xlsx and quality_report.png
 ```
 
-### Step 5: what do we tell the production manager?
-
-Look at the figure `quality_report.png` and the tables. The answers to the
-three questions:
-
-1. **Can we trust the measurements?** All of them but one: **S29** has an
-   R² of 0.016 and an absurd stiffness (564 N/m). Plot its recording (exercise
-   2 below): it contains only noise, the sensor was probably unplugged. It must
-   be **measured again**, not rejected.
-2. **Is there a problem with a batch or a material?** Yes: **all** the
-   titanium springs of batch B2 are 7 to 11 % too soft (mean −8.8 %), while
-   batch B1 of titanium and all the other combinations are within ±1 % on
-   average. A systematic problem in the production of titanium in batch B2.
-3. **Which springs are within specifications?** 28 are OK; the 6 titanium
-   springs of B2 are rejected, and **S25** (steel, B2, −5.5 %) is just outside
-   the tolerance: an isolated spring, not a batch problem (exercise 1 checks
-   whether the measurement is precise enough to be sure).
-
-Notice that the script **does not decide** for you: it gives the numbers, the
-figure and the flags. The interpretation (unplugged sensor, production
-problem, borderline spring) is your job as a scientist.
-
-### Step 6: keep track
-
-Commit everything, and **tag** the version of the code that produced the
-report sent to the manager:
+Finally, commit everything, and **tag** the version of the code that produced
+the report sent to the manager:
 
 ``` bash
-(sci) $ git add springlab.py test_springlab.py quality_report.py README.md
+(sci) $ git add springlab.py test_springlab.py quality_report.py
 (sci) $ git commit -m "Quality report of the first production"
 (sci) $ git tag -a report-2026-12 -m "Report sent to the production manager"
 ```
 
-If someone questions the report in six months, you'll know exactly which code
-produced it. Push it to your remote repository (previous lesson) to share it
-and keep a backup.
+### What do we tell the production manager?
 
-Congratulations: you've gone from raw recordings to a documented, tested,
-reproducible answer, using every tool of this course!
+1. **28 springs are within specifications.**
+2. **The 6 titanium springs of batch B2 are rejected**: they are 6 to 11 %
+   too soft because their wire, from the supplier Northwire, is 2.3 % thinner
+   than designed (and k ∝ d⁴). Action: check the wire of this supplier at
+   reception.
+3. **S25 is rejected**: its coil diameter is 2 % too large. An isolated
+   winding defect.
+4. **S29 must be measured again**: the sensor was unplugged.
+5. S12's coil diameter was not measured: to complete.
+
+The script gives the numbers, the figures and the flags; the
+**interpretation** (a supplier, a winding defect, an unplugged sensor) is your
+job as a scientist. Congratulations: you've gone from raw recordings to a
+documented, tested, reproducible answer, using every tool of this course!
 
 
 
 Going further
 -------------------------------------------------------------------------------
 
-**1.** S25 is rejected for a deviation of −5.5 %, for a tolerance of 5 %. Is
-the measurement precise enough to be sure? Compute the uncertainty of its
-frequency from the covariance matrix of the fit, and deduce the uncertainty of
-k (since k ≈ m (2π f)², a relative error on f gives twice this relative error
-on k).
+**1.** Add a column `n_sigma` to the table: the distance of each spring to the
+nearest tolerance limit, in units of its uncertainty `k_err`. Which springs
+are close to a limit (less than 3 σ)?
 
 <details><summary>Answer</summary>
 
 ``` python
-import numpy as np
-from scipy import optimize
-
-from springlab import damped, load_recording, main_frequency
-
-t, x = load_recording("recordings/S25.csv")
-p0 = [np.abs(x[:20]).max(), 0.2, main_frequency(t, x), 0.0]
-p, covariance = optimize.curve_fit(damped, t, x, p0=p0, maxfev=5000)
-f, sigma_f = p[2], np.sqrt(covariance[2, 2])
-k = 0.2 * ((2 * np.pi * f)**2 + p[1]**2)
-sigma_k = k * 2 * sigma_f / f
-k, sigma_k
-# (18.89..., 0.0208...)
+low = table["k_nominal"] * (1 - table["tolerance"])
+high = table["k_nominal"] * (1 + table["tolerance"])
+distance = np.minimum((table["k"] - low).abs(), (high - table["k"]).abs())
+table["n_sigma"] = distance / table["k_err"]
+table.loc[table["n_sigma"] < 3, ["spring", "k", "k_err", "n_sigma"]]
 ```
 
-k = 18.89 ± 0.02 N/m, i.e. a deviation of −5.5 ± 0.1 %: the uncertainty of
-the measurement is much smaller than the gap to the tolerance. S25 is really
-out of specifications. (This only takes into account the noise of the
-recording: an error on the mass, for instance, would add to it.)
+For springs within a few σ of a limit, the decision is uncertain: a second
+measurement is the honest answer.
 </details>
 
-**2.** Plot the recording of S29 and the one of S28 side by side. What
-happened to S29?
+**2.** Add a test to `test_springlab.py` checking that `classify` (in
+`quality_report.py`) gives the status "BAD MEASUREMENT" to a spring with a
+low R², even if its deviation is small.
 
 <details><summary>Answer</summary>
-
-``` python
-import matplotlib.pyplot as plt
-
-fig, axes = plt.subplots(1, 2, figsize=(10, 3), sharey=True)
-for ax, name in zip(axes, ["S28", "S29"]):
-    t, x = load_recording(f"recordings/{name}.csv")
-    ax.plot(t, x, linewidth=0.7)
-    ax.set_title(name)
-    ax.set_xlabel("Time (s)")
-axes[0].set_ylabel("Position (cm)")
-plt.show()
-```
-
-S29 is pure noise: no oscillation at all. Without the R², the fit would have
-returned a meaningless stiffness that could have gone unnoticed in a long
-table. **Always have a quality indicator, and look at the outliers.**
-</details>
-
-**3.** Could the titanium problem come from the operator rather than from the
-batch? Use a pivot table of the deviation by operator, material and batch.
-
-<details><summary>Answer</summary>
-
-Rebuild the classified table interactively, as the script does:
 
 ``` python
 from quality_report import classify
 
-results = (analyse_folder("recordings", springs)
-           .merge(springs, on="spring")
-           .merge(specifications, on="material"))
-results = classify(results)
-valid = results[results["status"] != "BAD MEASUREMENT"]
-valid.pivot_table(values="deviation", index="operator",
-                  columns=["material", "batch"], aggfunc="mean").round(3)
-# material bronze         steel        titanium
-# batch        B1     B2     B1     B2       B1     B2
-# operator
-# Ana      -0.008 -0.004 -0.002  0.003   -0.005 -0.088
-# Ben       0.010 -0.006 -0.006 -0.012    0.006 -0.088
+
+def test_classify_bad_measurement_wins():
+    table = pd.DataFrame({"k": [20.5], "k_nominal": [20.57], "tolerance": [0.05],
+                          "r2": [0.1]})
+    assert classify(table).loc[0, "status"] == "BAD MEASUREMENT"
 ```
 
-Both operators measured the same −8.8 % on titanium B2, and nothing unusual
-elsewhere: the problem comes from the batch, not from the operator. Checking
-the possible confounding factors (remember the catalyst and the operator in
-the pandas lesson) makes a conclusion much more solid.
+The order of the rules in `classify` matters: a test protects it against an
+inattentive modification.
 </details>
 
-**4.** Compare the damping coefficient `c` of the three materials (mean and
-standard deviation). Do the materials differ?
+**3.** The next production arrives with 300 springs. What do you need to
+change in the code to produce its report?
 
 <details><summary>Answer</summary>
 
-``` python
-valid.groupby("material")["c"].agg(["mean", "std"]).round(3)
-#           mean    std
-# material
-# bronze    0.088  0.019
-# steel     0.092  0.016
-# titanium  0.088  0.022
-```
-
-No clear difference: the differences between the means are much smaller than
-the spread within each material. (A statistical test, e.g. `scipy.stats.kruskal`,
-would confirm it.)
-</details>
-
-**5.** The lab will soon test 100 000 springs per year. Does the analysis
-need to be optimized? With which tool, if so?
-
-<details><summary>Answer</summary>
-
-Measure: about 1.3 ms per spring, i.e. about 2 minutes for 100 000 springs.
-No optimization needed! If it ever were, the springs are independent: the
-simplest gain would be to analyse them in parallel on several cores
-(`concurrent.futures.ProcessPoolExecutor`), before thinking of Numba or
-Cython. And reading 100 000 small files might then take more time than the
-computation: measure again.
+Nothing: put its recordings in a folder, its description in a CSV file, and
+run `python quality_report.py new_recordings new_springs.csv designs.csv`.
+This is the whole point of the script, the tests and the tag: the analysis is
+a **tool**, not a one-shot notebook.
 </details>
 
 
@@ -686,14 +1172,14 @@ Resources
 
 * [**10 minutes to pandas**](https://pandas.pydata.org/docs/user_guide/10min.html)
   and the [**pandas getting started tutorials**](https://pandas.pydata.org/docs/getting_started/intro_tutorials/index.html).
+* [**scipy.stats**](https://docs.scipy.org/doc/scipy/reference/stats.html):
+  statistical tests and distributions.
 * [**Good enough practices in scientific computing**](https://journals.plos.org/ploscompbiol/article?id=10.1371/journal.pcbi.1005510),
-  G. Wilson et al., PLOS Computational Biology, 2017: practical advice on data
-  management, code organisation, collaboration and project organisation.
+  G. Wilson et al., PLOS Computational Biology, 2017.
 * [**How to transform code into scientific contribution**](https://www.frontiersin.org/articles/10.3389/fninf.2017.00069/full),
   N. P. Rougier and F. Benureau, Frontiers in Neuroinformatics, 2018.
-* The [**alternative projects**](06_projects.md) of the beginner part, to
-  practice on other topics: instruments, images, behaviour, simulation, time
-  series...
+* The [**project examples**](project_examples.md) of the advanced part, to
+  practise on other topics.
 
 <br/><br/>
 ---
