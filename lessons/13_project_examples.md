@@ -16,7 +16,7 @@ This work is licensed under [Creative Commons Attribution 4.0 International
 License](http://creativecommons.org/licenses/by/4.0/).
 
 
-### [An enzyme screening in microfluidic droplets](lessons/projects/microfluidics_screening.md) <img src="https://img.shields.io/badge/2H-SciPy-306998.svg?style=flat-square" align="right"/>
+### [An enzyme screening in microfluidic droplets](projects/microfluidics_screening.md) <img src="https://img.shields.io/badge/2H-SciPy-306998.svg?style=flat-square" align="right"/>
 
 Detect thousands of droplets in a fluorescence detector signal, select the
 most active variants with robust statistics, and fit the Michaelis–Menten
@@ -25,7 +25,7 @@ the Lineweaver–Burk plot.
 **For you if** you analyse screening, droplet or flow cytometry data, or
 enzyme kinetics.
 
-### [A first machine learning model for your data](lessons/projects/machine_learning.md) <img src="https://img.shields.io/badge/2H-scikit--learn-F7931E.svg?style=flat-square" align="right"/>
+### [A first machine learning model for your data](projects/machine_learning.md) <img src="https://img.shields.io/badge/2H-scikit--learn-F7931E.svg?style=flat-square" align="right"/>
 
 Predict the conductivity of materials from their synthesis conditions with
 scikit-learn: baseline, linear model and random forest, honest evaluation
@@ -34,7 +34,7 @@ and the limits of the model outside its data.
 **For you if** you want to develop an "AI" approach for your experimental
 data, and to start on solid ground before deep learning.
 
-### [Gamma-ray spectroscopy, from counts to isotopes](lessons/projects/gamma_spectroscopy.md) <img src="https://img.shields.io/badge/2H-SciPy%20%2B%20Numba-306998.svg?style=flat-square" align="right"/>
+### [Gamma-ray spectroscopy, from counts to isotopes](projects/gamma_spectroscopy.md) <img src="https://img.shields.io/badge/2H-SciPy%20%2B%20Numba-306998.svg?style=flat-square" align="right"/>
 
 Fit photopeaks with Poisson uncertainties, calibrate a detector in energy,
 identify an unknown source, measure a half-life with a χ² check, and estimate
@@ -42,7 +42,7 @@ a detection efficiency by Monte Carlo, vectorized or with Numba.
 **For you if** you analyse experimental data and run simulations, in nuclear
 physics or any field with histograms, peaks and counting statistics.
 
-### [From MATLAB to Python: correcting the drift of a microscope](lessons/projects/image_registration.md) <img src="https://img.shields.io/badge/2H-image%20%2B%20optimization-306998.svg?style=flat-square" align="right"/>
+### [From MATLAB to Python: correcting the drift of a microscope](projects/image_registration.md) <img src="https://img.shields.io/badge/2H-image%20%2B%20optimization-306998.svg?style=flat-square" align="right"/>
 
 A MATLAB–Python correspondence table, then the registration of a time-lapse
 stack: shift by phase correlation (FFT), sub-pixel refinement by
@@ -51,7 +51,7 @@ criterion can fool an optimizer.
 **For you if** you come from MATLAB, or process images and need
 optimization.
 
-### [From a messy script to a clean, fast tool](lessons/projects/refactoring.md) <img src="https://img.shields.io/badge/2H-good%20practices-2E8B57.svg?style=flat-square" align="right"/>
+### [From a messy script to a clean, fast tool](projects/refactoring.md) <img src="https://img.shields.io/badge/2H-good%20practices-2E8B57.svg?style=flat-square" align="right"/>
 
 Take over a real-life style script (analysis of bacterial growth curves) and
 turn it step by step into a clean tool: reference results, functions,
