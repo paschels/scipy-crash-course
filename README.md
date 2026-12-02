@@ -232,7 +232,7 @@ the analysis, automating it with a script, interpreting the results
 
 
 <!-- ----------------------------------------------------------------------- -->
-### [13. Project examples](lessons/project_examples.md) <img src="https://img.shields.io/badge/2H-Projects-FFB300.svg?style=flat-square" align="right"/>
+### [13. Project examples](lessons/13_project_examples.md) <img src="https://img.shields.io/badge/2H-Projects-FFB300.svg?style=flat-square" align="right"/>
 
 <img src="data/indent.png" width="10pt" height="200pt" align="left"/>
 
