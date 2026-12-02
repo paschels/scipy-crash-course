@@ -202,7 +202,10 @@ f | frequency of the oscillation: number of oscillations per second | Hz
 ### The data
 
 Save this script as `generate_lab.py` and run it (`%run generate_lab.py` in a
-notebook). It creates the data of the two experiments, and a camera image.
+notebook). It creates the data of the two experiments: the calibration, one
+camera image, the first 10 seconds of the **video** of the oscillation (300
+images), and the positions extracted from the whole recording by the lab's
+tracking software.
 The true values of the spring are written inside: try not to look at them
 before the end!
 
@@ -234,7 +237,18 @@ position = 5.0 * np.exp(-gamma * t) * np.cos(wd * t)          # cm
 position = position + rng.normal(0, 0.3, t.size)
 np.savetxt("oscillation.csv", np.column_stack([t, position]),
            delimiter=",", header="time_s,position_cm", comments="", fmt="%.4f")
-print("Written calibration.csv, frame.npy and oscillation.csv")
+# 4. The video: the camera films the mass (frames at the same irregular times)
+n_frames = 300                                     # the first 10 seconds
+true_position = 5.0 * np.exp(-gamma * t[:n_frames]) * np.cos(wd * t[:n_frames])
+row = 60 + true_position / 0.1                     # 1 pixel = 1 mm, rest at row 60
+video = np.empty((n_frames, 120, 160), dtype=np.uint8)
+for i in range(n_frames):
+    image = 200 * np.exp(-((x - 80)**2 + (y - row[i])**2) / (2 * 3**2))
+    image = image + rng.normal(20, 15, image.shape)
+    video[i] = np.clip(image, 0, 255)              # 8-bit images, as a camera
+np.save("video.npy", video)
+np.savetxt("video_times.csv", t[:n_frames], fmt="%.4f", header="time_s", comments="")
+print("Written calibration.csv, frame.npy, oscillation.csv, video.npy and video_times.csv")
 ```
 
 SciPy is organised in **sub-modules**, imported separately. We'll use:
@@ -504,14 +518,16 @@ gives a position **between** pixels (*sub-pixel*). The true position, used to
 create the image, is (41.8, 97.3).
 
 To get a position in centimetres, the camera was calibrated by filming a
-ruler: one pixel is 0.25 mm. Positions are measured relative to the rest
-position of the mass (row 50, say):
+ruler: one pixel is 1 mm. Positions are measured relative to the rest position
+of the mass, at row 60 (rows increase downwards, so a positive position is
+below the rest position):
 
 ``` python
-pixel_size = 0.025                     # cm per pixel
-position_cm = (center[0] - 50) * pixel_size
+pixel_size = 0.1                       # cm per pixel
+rest_row = 60
+position_cm = (center[0] - rest_row) * pixel_size
 position_cm
-# -0.20...
+# -1.80...
 ```
 
 `scipy.ndimage` works on images (and arrays of any dimension): filters
@@ -519,6 +535,74 @@ position_cm
 (`binary_opening`, `binary_fill_holes`...), labelling and measurements
 (`label`, `center_of_mass`, `sum`...), geometric transformations (`rotate`,
 `zoom`, `shift`...).
+
+### The whole video
+
+A video is just a **stack of images**: a 3D array, `video[i]` being the
+image number `i`. The camera saves 8-bit images (integers from 0 to 255, type
+`uint8`), with the time of each image in a separate file:
+
+``` python
+video = np.load("video.npy")
+video_times = np.loadtxt("video_times.csv", skiprows=1)
+video.shape, video.dtype
+# ((300, 120, 160), dtype('uint8'))
+video_times[:3]
+# array([0.    , 0.0243, 0.0673])
+```
+
+300 images of 120 × 160 pixels. To **watch** it, matplotlib's `FuncAnimation`
+calls a function that updates the image for each frame (as for the Game of
+Life). In a notebook, `to_jshtml()` turns the animation into a small player
+with play and pause buttons; we show one image out of two, to keep it light:
+
+``` python
+from IPython.display import HTML
+from matplotlib.animation import FuncAnimation
+
+fig, ax = plt.subplots(figsize=(4, 3), dpi=72)
+image = ax.imshow(video[0], cmap="gray", vmin=0, vmax=255)
+
+def update(i):
+    image.set_data(video[i])
+    ax.set_title(f"t = {video_times[i]:.2f} s")
+    return [image]
+
+animation = FuncAnimation(fig, update, frames=range(0, len(video), 2), interval=60)
+plt.close(fig)                       # don't also show a still image
+HTML(animation.to_jshtml())
+```
+
+The bright spot goes up and down, less and less: the damped oscillation, as
+the camera saw it. (In Spyder or a script, replace the last two lines by
+`plt.show()`, with the graphics backend set to *Automatic* in Spyder; to save
+the video, `animation.save("video.gif", fps=15)`.)
+
+### Tracking the mass in every frame
+
+Now apply the method of the single frame to **every** frame: smooth, keep the
+spot, compute its center of mass, convert into centimetres.
+
+``` python
+def locate(image, sigma=3):
+    """Row and column of the center of the bright spot of an image."""
+    smooth = ndimage.gaussian_filter(image.astype(float), sigma)
+    return ndimage.center_of_mass(smooth * (smooth > smooth.max() / 2))
+
+rows = np.array([locate(image)[0] for image in video])
+tracked = (rows - rest_row) * pixel_size           # positions in cm
+tracked[:4].round(2)
+# array([5.01, 4.83, 3.84, 2.47])
+
+plt.plot(video_times, tracked, ".-")
+plt.xlabel("Time (s)")
+plt.ylabel("Position (cm)")
+```
+
+`image.astype(float)` converts the 8-bit integers before computing (filters
+on `uint8` would round their results). Tracking 300 frames takes a fraction of
+a second. The curve is the oscillation of the mass, smooth and regular: the
+video has become a **time series**, ready for the next acts.
 
 ### Exercises
 
@@ -590,14 +674,63 @@ labels computes one center per object. To track the mass, we would keep the
 brightest one.
 </details>
 
+**2.4** Track the mass in the video with the **brightest pixel** instead of
+the center of mass. Compare the two curves on the first second. Which one is
+smoother?
+
+<details><summary>Answer</summary>
+
+``` python
+rows_max = np.array([np.unravel_index(image.argmax(), image.shape)[0]
+                     for image in video])
+tracked_max = (rows_max - rest_row) * pixel_size
+plt.plot(video_times, tracked_max, ".", label="brightest pixel")
+plt.plot(video_times, tracked, label="center of mass")
+plt.xlim(0, 1)
+plt.legend()
+```
+
+The brightest pixel jumps by whole pixels (1 mm) and is fooled by the noise:
+its error is about 0.6 mm, against 0.07 mm for the center of mass. As in
+exercise 2.2, the method of measurement matters.
+</details>
+
+**2.5** ⋆ *(After Act 5.)* The lab's tracking software, which produced
+`oscillation.csv`, has a precision of about 3 mm. Fit the damped oscillation
+of Act 5 to **your** tracked positions (10 s only), and compare the
+stiffness and its uncertainty with those of Act 5.
+
+<details><summary>Answer</summary>
+
+``` python
+p_video, cov_video = optimize.curve_fit(damped, video_times, tracked,
+                                        p0=[5, 0.25, 1.6, 0])
+errors_video = np.sqrt(np.diag(cov_video))
+f_v, gamma_v = p_video[2], p_video[1]
+k_video = m * ((2 * np.pi * f_v)**2 + gamma_v**2)
+sigma_k_video = m * 2 * (2 * np.pi)**2 * f_v * errors_video[2]
+k_video, sigma_k_video, 2 * m * gamma_v
+# (19.9997..., 0.0006..., 0.1000...)
+```
+
+k = 19.9997 ± 0.0006 N/m and c = 0.1000 kg/s: 40 times more precise than with
+`oscillation.csv`, with less than half the duration. A better processing of
+the raw data (the video) improves every result downstream. Keep the raw data,
+and question the processing done by others!
+</details>
+
 
 
 Act 3. Irregular times: interpolation
 -------------------------------------------------------------------------------
 
-Applying the method of Act 2 to every image gave the file `oscillation.csv`:
-the position of the mass (in cm, around its rest position) at each time. But
-the camera is cheap: images are not regularly spaced in time.
+We tracked 10 s of video. The lab's tracking software processed the whole
+recording (24 s), with a simpler and less precise method (about 3 mm), and
+produced the file `oscillation.csv`: the position of the mass (in cm, around
+its rest position) at each time. As often, we continue with these
+already-processed data (exercise 2.5 shows what our own tracking would
+gain). Notice that the camera is cheap: images are not regularly spaced in
+time.
 
 ``` python
 t, x = np.loadtxt("oscillation.csv", delimiter=",", skiprows=1, unpack=True)
