@@ -195,7 +195,7 @@ and on the [Scientific Python Lectures](https://lectures.scientific-python.org/a
 <br/>
 
 <!-- ----------------------------------------------------------------------- -->
-### [11. Version Control (git)](https://swcarpentry.github.io/git-novice/)  <img src="https://img.shields.io/badge/3.5H-Advanced-EF5350.svg?style=flat-square" align="right"/>
+### [11. Version Control (git)](lessons/11_git.md)  <img src="https://img.shields.io/badge/3.5H-Advanced-EF5350.svg?style=flat-square" align="right"/>
 
 <img src="data/indent.png" width="10pt" height="220pt" align="left"/>
 
