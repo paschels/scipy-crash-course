@@ -17,7 +17,7 @@ understand, and a report to deliver. We will use:
   reminder first);
 * **SciPy**, to measure each spring from its recording, with uncertainties;
 * **tests**, to trust the analysis before running it on everything;
-* **statistics, regression and a little machine learning**, to find the
+* **statistics and regression**, to find the
   **cause** of a problem in the data;
 * a **script**, to automate the report, and **Git**, to keep track of it;
 * **unsupervised learning** (PCA, k-means, t-SNE, hierarchical clustering),
@@ -1106,40 +1106,6 @@ unusual elsewhere: the problem comes from the batch (its wire), not from the
 operator. Checking possible confounding factors makes a conclusion much more
 solid.
 </details>
-
-**5.3** ⋆ *A little machine learning.* Imagine you didn't know the formula.
-Train a random forest (scikit-learn) to predict the deviation from the
-production data (wire and coil diameters, batch, operator, supplier,
-material), and look at the permutation importance of each feature. Which
-feature does it point to?
-
-<details><summary>Answer</summary>
-
-``` python
-from sklearn.ensemble import RandomForestRegressor
-from sklearn.inspection import permutation_importance
-
-data = valid.dropna(subset=["coil_diameter_mm"])
-features = pd.get_dummies(data[["wire_diameter_mm", "coil_diameter_mm", "batch",
-                                "operator", "wire_supplier", "material"]], dtype=float)
-forest = RandomForestRegressor(n_estimators=300, random_state=0)
-forest.fit(features, data["deviation"])
-importance = permutation_importance(forest, features, data["deviation"],
-                                    n_repeats=10, random_state=0)
-print(pd.Series(importance.importances_mean, index=features.columns).sort_values(
-          ascending=False).head(3).round(3))
-# wire_diameter_mm           1.489
-# coil_diameter_mm           0.050
-# wire_supplier_Northwire    0.015
-# dtype: float64
-```
-
-The forest points to the wire diameter, far ahead of everything else, then
-the coil diameter: the right causes, found without any physics. It can't give
-the formula, though, nor extrapolate outside the data (see the project on
-machine learning). Physics and data-driven methods complement each other.
-</details>
-
 
 
 Part 6. The report, automated and versioned
