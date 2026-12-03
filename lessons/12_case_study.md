@@ -19,7 +19,9 @@ understand, and a report to deliver. We will use:
 * **tests**, to trust the analysis before running it on everything;
 * **statistics, regression and a little machine learning**, to find the
   **cause** of a problem in the data;
-* a **script**, to automate the report, and **Git**, to keep track of it.
+* a **script**, to automate the report, and **Git**, to keep track of it;
+* **unsupervised learning** (PCA, k-means, t-SNE, hierarchical clustering),
+  to discover hidden groups in empirical data.
 
 **The end of the story.** *The spring lab* has received the first production:
 36 springs, made of three materials (steel, bronze, titanium), in two batches.
@@ -29,8 +31,8 @@ diameter, and the test bench recorded its oscillation with a mass of 0.2 kg
 within specifications? If some are not, why? Can we trust the
 measurements?** You have one afternoon.
 
-**Contents** (3.5 hours, including a break; exercises marked ⋆ are for the
-fastest, or for later)
+**Contents** (3.5 to 4 hours, including a break; exercises marked ⋆ are for
+the fastest, or for later)
 
 * [Before you start](#before-you-start) (10 min)
 * [Part 1. A reminder of pandas](#part-1-a-reminder-of-pandas) (45 min)
@@ -39,12 +41,13 @@ fastest, or for later)
 * [Part 4. The whole production](#part-4-the-whole-production) (25 min)
 * [Part 5. Investigation: what went wrong?](#part-5-investigation-what-went-wrong) (40 min)
 * [Part 6. The report, automated and versioned](#part-6-the-report-automated-and-versioned) (25 min)
+* [Part 7. Interacting springs: finding hidden modules](#part-7-interacting-springs-finding-hidden-modules) (40 min)
 * [Going further](#going-further)
 
 > **Copying the examples**: the Python blocks can be pasted in IPython,
-> Spyder or a notebook; results are shown as comments. A notebook cell only
-> displays the value of its last line. The scripts are saved in files and run
-> from the shell.
+> Spyder or a notebook; results are shown as comments. Values are displayed
+> with `print(...)` and figures with `plt.show()`, so every Jupyter cell shows
+> all its results. The scripts are saved in files and run from the shell.
 
 
 
@@ -156,17 +159,18 @@ its answer.
 import numpy as np
 import pandas as pd
 
+pd.set_option("display.width", 120)      # print wide tables on one line
 springs = pd.read_csv("springs.csv")
 designs = pd.read_csv("designs.csv")
-springs.shape
+print(springs.shape)
 # (36, 9)
-springs[["spring", "material", "batch", "wire_supplier",
-         "wire_diameter_mm", "coil_diameter_mm"]].head(3)
+print(springs[["spring", "material", "batch", "wire_supplier",
+               "wire_diameter_mm", "coil_diameter_mm"]].head(3))
 #   spring  material batch wire_supplier  wire_diameter_mm  coil_diameter_mm
 # 0    S01     steel    B1        Wireco            0.5000            10.031
 # 1    S02    bronze    B1        Wireco            0.5008             9.982
 # 2    S03  titanium    B1        Wireco            0.5001            10.007
-designs
+print(designs)
 #    material  shear_modulus_GPa  wire_diameter_mm  coil_diameter_mm  active_coils  tolerance
 # 0     steel               79.0               0.5              10.0            30       0.05
 # 1    bronze               45.0               0.5              10.0            29       0.05
@@ -185,7 +189,7 @@ springs.info()
 #  4   wire_diameter_mm  36 non-null     float64
 #  5   coil_diameter_mm  35 non-null     float64
 #  ...
-springs[["wire_diameter_mm", "coil_diameter_mm"]].describe().round(4)
+print(springs[["wire_diameter_mm", "coil_diameter_mm"]].describe().round(4))
 #        wire_diameter_mm  coil_diameter_mm
 # count           36.0000           35.0000
 # mean             0.4983           10.0071
@@ -205,30 +209,31 @@ Rows are selected with **boolean masks**, combined with `&` (and), `|` (or)
 and `~` (not), with parentheses:
 
 ``` python
-springs[springs["coil_diameter_mm"].isna()]["spring"].tolist()
+print(springs[springs["coil_diameter_mm"].isna()]["spring"].tolist())
 # ['S12']
 titanium_b2 = springs[(springs["material"] == "titanium") & (springs["batch"] == "B2")]
-titanium_b2["spring"].tolist()
+print(titanium_b2["spring"].tolist())
 # ['S21', 'S24', 'S27', 'S30', 'S33', 'S36']
 ```
 
 ### Counting and summarizing
 
 ``` python
-springs["wire_supplier"].value_counts()
+print(springs["wire_supplier"].value_counts())
 # wire_supplier
 # Wireco       30
 # Northwire     6
 # Name: count, dtype: int64
 
-pd.crosstab(springs["material"], springs["wire_supplier"])
+print(pd.crosstab(springs["material"], springs["wire_supplier"]))
 # wire_supplier  Northwire  Wireco
 # material
 # bronze                 0      12
 # steel                  0      12
 # titanium               6       6
 
-springs.groupby("wire_supplier")["wire_diameter_mm"].agg(["mean", "std", "count"]).round(4)
+print(springs.groupby("wire_supplier")["wire_diameter_mm"]
+      .agg(["mean", "std", "count"]).round(4))
 #                  mean     std  count
 # wire_supplier
 # Northwire      0.4884  0.0020      6
@@ -248,8 +253,8 @@ have columns `wire_diameter_mm` and `coil_diameter_mm` (measured in
 
 ``` python
 table = springs.merge(designs, on="material", suffixes=("", "_design"))
-table[["spring", "material", "wire_diameter_mm", "wire_diameter_mm_design",
-       "active_coils"]].head(3)
+print(table[["spring", "material", "wire_diameter_mm", "wire_diameter_mm_design",
+             "active_coils"]].head(3))
 #   spring  material  wire_diameter_mm  wire_diameter_mm_design  active_coils
 # 0    S01     steel            0.5000                      0.5            30
 # 1    S02    bronze            0.5008                      0.5            29
@@ -262,7 +267,7 @@ Columns are computed like numpy arrays, row by row:
 
 ``` python
 table["wire_error"] = table["wire_diameter_mm"] / table["wire_diameter_mm_design"] - 1
-(100 * table.groupby(["material", "batch"])["wire_error"].mean()).round(2)
+print((100 * table.groupby(["material", "batch"])["wire_error"].mean()).round(2))
 # material  batch
 # bronze    B1       0.09
 #           B2       0.08
@@ -283,7 +288,7 @@ everything else is within 0.3 %.
 <details><summary>Answer</summary>
 
 ``` python
-pd.crosstab(springs["operator"], springs["batch"])
+print(pd.crosstab(springs["operator"], springs["batch"]))
 # batch     B1  B2
 # operator
 # Ana       12   8
@@ -301,7 +306,7 @@ table.)
 
 ``` python
 springs["test_date"] = pd.to_datetime(springs["test_date"])
-springs.groupby(springs["test_date"].dt.day)["spring"].count()
+print(springs.groupby(springs["test_date"].dt.day)["spring"].count())
 # test_date
 # 16    6
 # 17    6
@@ -318,7 +323,8 @@ by period, and give access to `.dt.day`, `.dt.month`, `.dt.day_name()`...
 <details><summary>Answer</summary>
 
 ``` python
-springs.sort_values("coil_diameter_mm", ascending=False).head(2)[["spring", "coil_diameter_mm"]]
+print(springs.sort_values("coil_diameter_mm", ascending=False)
+      .head(2)[["spring", "coil_diameter_mm"]])
 #    spring  coil_diameter_mm
 # 24    S25            10.210
 # 15    S16            10.042
@@ -445,9 +451,10 @@ def fit_oscillation(t, x, noise=0.3):
     residuals = x - damped(t, *params)
     chi2 = np.sum((residuals / noise) ** 2) / (t.size - 4)
     r2 = 1 - np.sum(residuals**2) / np.sum((x - x.mean())**2)
-    return {"gamma": abs(params[1]), "gamma_err": errors[1],
-            "frequency": abs(params[2]), "frequency_err": errors[2],
-            "chi2": chi2, "r2": r2}
+    # float(): plain Python numbers, nicer to print than np.float64
+    return {"gamma": float(abs(params[1])), "gamma_err": float(errors[1]),
+            "frequency": float(abs(params[2])), "frequency_err": float(errors[2]),
+            "chi2": float(chi2), "r2": float(r2)}
 
 
 def stiffness_and_damping(frequency, gamma, mass):
@@ -485,7 +492,7 @@ from springlab import stiffness_from_geometry
 designs["k_nominal"] = stiffness_from_geometry(
     designs["shear_modulus_GPa"], designs["wire_diameter_mm"],
     designs["coil_diameter_mm"], designs["active_coils"])
-designs[["material", "k_nominal"]].round(2)
+print(designs[["material", "k_nominal"]].round(2))
 #    material  k_nominal
 # 0     steel      20.57
 # 1    bronze      12.12
@@ -503,9 +510,10 @@ the coil diameter is 1 % too large?
 <details><summary>Answer</summary>
 
 ``` python
-stiffness_from_geometry(79, 0.505, 10, 30) / stiffness_from_geometry(79, 0.5, 10, 30) - 1
+k_ref = stiffness_from_geometry(79, 0.5, 10, 30)
+print(stiffness_from_geometry(79, 0.505, 10, 30) / k_ref - 1)
 # 0.0406...                    # +4 %
-stiffness_from_geometry(79, 0.5, 10.1, 30) / stiffness_from_geometry(79, 0.5, 10, 30) - 1
+print(stiffness_from_geometry(79, 0.5, 10.1, 30) / k_ref - 1)
 # -0.0294...                   # -3 %
 ```
 
@@ -560,10 +568,10 @@ from springlab import analyse_recording, damped, fit_oscillation, load_recording
 
 t, x = load_recording("recordings/S01.csv")
 fit = fit_oscillation(t, x)
-{name: round(value, 4) for name, value in fit.items()}
+print({name: round(value, 4) for name, value in fit.items()})
 # {'gamma': 0.1765, 'gamma_err': 0.0034, 'frequency': 1.6081,
 #  'frequency_err': 0.0006, 'chi2': 0.9943, 'r2': 0.9591}
-analyse_recording("recordings/S01.csv", mass=0.2)
+print(analyse_recording("recordings/S01.csv", mass=0.2))
 # {'k': 20.42..., 'k_err': 0.0139..., 'c': 0.0705..., 'chi2': 0.994..., 'r2': 0.959...}
 ```
 
@@ -588,6 +596,7 @@ axes[0].plot(t, x, ".", markersize=2)
 axes[0].plot(t, damped(t, *params))
 axes[1].plot(t, x - damped(t, *params), ".", markersize=2)
 axes[1].set_xlabel("Time (s)")
+plt.show()
 ```
 
 Residuals without structure, of the size of the noise: the model is good.
@@ -698,7 +707,7 @@ start = time.perf_counter()
 results = analyse_folder("recordings", springs)
 print(f"{time.perf_counter() - start:.2f} s")
 # 0.05 s   (approximately)
-results.head(3).round(3)
+print(results.head(3).round(3))
 #   spring       k  k_err      c   chi2     r2
 # 0    S01  20.423  0.014  0.071  0.994  0.959
 # 1    S02  12.236  0.023  0.119  1.066  0.930
@@ -720,7 +729,7 @@ table["deviation"] = table["k"] / table["k_nominal"] - 1
 table["status"] = "OK"
 table.loc[table["deviation"].abs() > table["tolerance"], "status"] = "REJECTED"
 table.loc[table["r2"] < 0.8, "status"] = "BAD MEASUREMENT"
-table["status"].value_counts()
+print(table["status"].value_counts())
 # status
 # OK                 28
 # REJECTED            7
@@ -740,11 +749,13 @@ its recording. What happened?
 <details><summary>Answer</summary>
 
 ``` python
-table.loc[table["status"] == "BAD MEASUREMENT", ["spring", "k", "chi2", "r2"]].round(3)
+print(table.loc[table["status"] == "BAD MEASUREMENT",
+                ["spring", "k", "chi2", "r2"]].round(3))
 #    spring       k   chi2     r2
 # 28    S29  35.592  1.023  0.022
 t29, x29 = load_recording("recordings/S29.csv")
 plt.plot(t29, x29, ".", markersize=2)
+plt.show()
 ```
 
 S29 is pure noise: no oscillation at all, the sensor was probably unplugged.
@@ -781,7 +792,7 @@ he wants to know **why**, to fix the production.
 
 ``` python
 columns = ["spring", "material", "batch", "wire_supplier", "k", "deviation"]
-table.loc[table["status"] == "REJECTED", columns].round(3)
+print(table.loc[table["status"] == "REJECTED", columns].round(3))
 #    spring  material batch wire_supplier       k  deviation
 # 20    S21  titanium    B2     Northwire  15.051     -0.081
 # 23    S24  titanium    B2     Northwire  14.739     -0.100
@@ -792,8 +803,8 @@ table.loc[table["status"] == "REJECTED", columns].round(3)
 # 35    S36  titanium    B2     Northwire  15.338     -0.063
 
 valid = table[table["status"] != "BAD MEASUREMENT"]
-(100 * valid.pivot_table(values="deviation", index="material",
-                         columns="batch", aggfunc="mean")).round(1)
+print((100 * valid.pivot_table(values="deviation", index="material",
+                               columns="batch", aggfunc="mean")).round(1))
 # batch      B1   B2
 # material
 # bronze    0.5  0.7
@@ -817,10 +828,12 @@ from scipy import stats
 titanium = valid[valid["material"] == "titanium"]
 b1 = titanium.loc[titanium["batch"] == "B1", "k"]
 b2 = titanium.loc[titanium["batch"] == "B2", "k"]
-stats.ttest_ind(b1, b2)
-# TtestResult(statistic=9.05..., pvalue=3.9...e-06, df=10.0)
-stats.mannwhitneyu(b1, b2)
-# MannwhitneyuResult(statistic=36.0, pvalue=0.0021...)
+result = stats.ttest_ind(b1, b2)
+print(result.statistic, result.pvalue)
+# 9.05... 3.9...e-06
+result = stats.mannwhitneyu(b1, b2)
+print(result.statistic, result.pvalue)
+# 36.0 0.0021...
 ```
 
 The p-values are tiny: the difference is not due to chance. (The t-test
@@ -843,8 +856,9 @@ plt.plot([11, 22], [11, 22], "k--")
 plt.xlabel("k expected from the measured geometry (N/m)")
 plt.ylabel("k measured (N/m)")
 plt.legend()
+plt.show()
 
-(valid["k"] / valid["k_expected"] - 1).abs().max()
+print((valid["k"] / valid["k_expected"] - 1).abs().max())
 # 0.0077...
 ```
 
@@ -871,8 +885,8 @@ X = np.column_stack([np.log(data["shear_modulus_GPa"]), np.log(data["wire_diamet
                      np.log(data["coil_diameter_mm"]), np.log(data["active_coils"]),
                      np.ones(len(data))])
 exponents, *_ = np.linalg.lstsq(X, np.log(data["k"]), rcond=None)
-exponents[:4].round(2)
-# array([ 1.  ,  4.03, -2.97, -1.  ])
+print(exponents[:4].round(2))
+# [ 1.    4.03 -2.97 -1.  ]
 ```
 
 The exponents found by the data are 1, 4, −3 and −1: **the formula of the
@@ -889,7 +903,7 @@ tolerance.
 <details><summary>Answer</summary>
 
 ``` python
-table.loc[table["spring"] == "S25", ["k", "k_err", "k_nominal"]].round(3)
+print(table.loc[table["spring"] == "S25", ["k", "k_err", "k_nominal"]].round(3))
 #         k  k_err  k_nominal
 # 24  18.948  0.023     20.573
 ```
@@ -906,8 +920,8 @@ material and batch.
 <details><summary>Answer</summary>
 
 ``` python
-valid.pivot_table(values="deviation", index="operator",
-                  columns=["material", "batch"], aggfunc="mean").round(3)
+print(valid.pivot_table(values="deviation", index="operator",
+                        columns=["material", "batch"], aggfunc="mean").round(3))
 # material bronze         steel        titanium
 # batch        B1     B2     B1     B2       B1     B2
 # operator
@@ -940,11 +954,12 @@ forest = RandomForestRegressor(n_estimators=300, random_state=0)
 forest.fit(features, data["deviation"])
 importance = permutation_importance(forest, features, data["deviation"],
                                     n_repeats=10, random_state=0)
-pd.Series(importance.importances_mean, index=features.columns).sort_values(
-    ascending=False).head(3).round(3)
+print(pd.Series(importance.importances_mean, index=features.columns).sort_values(
+          ascending=False).head(3).round(3))
 # wire_diameter_mm           1.489
 # coil_diameter_mm           0.050
 # wire_supplier_Northwire    0.015
+# dtype: float64
 ```
 
 The forest points to the wire diameter, far ahead of everything else, then
@@ -1113,6 +1128,365 @@ documented, tested, reproducible answer, using every tool of this course!
 
 
 
+Part 7. Interacting springs: finding hidden modules
+-------------------------------------------------------------------------------
+
+### The question
+
+The springs are now mounted in their final product: a frame holding 30
+masses, each hanging on its spring. Small **coupling springs** connect some of
+the masses, so that they push and pull each other. The designers grouped the
+masses into **modules**, strongly coupled inside, almost independent from
+each other, but the assembly documents were lost. Nobody knows how many
+modules there are, nor which mass belongs to which.
+
+What we have: during a vibration test, the frame was shaken randomly for 60 s,
+and a sensor on each mass recorded its position at 50 Hz. **Can we find the
+modules from these recordings alone?** This is a typical problem of
+*unsupervised learning*: finding structure in data without knowing the
+answer, as when looking for groups of genes, cells, neurons, materials or
+patients that behave alike.
+
+The idea: masses of the same module are coupled, so they **move together**.
+Their recordings should be correlated.
+
+Save this script as `generate_network.py` and run it. It simulates the frame
+(with the step-by-step method of the performance lesson, vectorized over the
+30 masses) and saves the recordings, with the sensors listed in a random
+order. The truth is saved separately, in `modules_truth.csv`, to check our
+result at the very end, something never possible with real data.
+
+``` python
+"""Simulate a test frame of 30 masses on springs, coupled in hidden modules."""
+
+import numpy as np
+import pandas as pd
+
+
+def main():
+    rng = np.random.default_rng(seed=7)
+    sizes = [12, 10, 8]                               # three modules (hidden)
+    n = sum(sizes)
+    module = np.repeat(np.arange(len(sizes)), sizes)
+
+    m, c, k_ground = 0.2, 0.05, 20.0                  # each mass hangs on its spring
+    k_within, k_between = 20.0, 0.05                  # coupling springs (N/m)
+    K = np.where(module[:, None] == module[None, :], k_within, k_between)
+    K = K * (rng.random((n, n)) < 0.6)                # not all pairs are connected
+    K = np.triu(K, 1)
+    K = K + K.T                                       # symmetric couplings
+    stiffness = np.diag(k_ground + K.sum(axis=1)) - K # stiffness matrix
+
+    # Random shaking of the frame, solved step by step (semi-implicit Euler)
+    dt, n_steps, every = 0.002, 30_000, 10            # 60 s, recorded at 50 Hz
+    x = np.zeros(n)
+    v = np.zeros(n)
+    records = []
+    for step in range(n_steps):
+        force = -stiffness @ x - c * v + rng.normal(0, 0.05, n) / np.sqrt(dt)
+        v = v + force / m * dt
+        x = x + v * dt
+        if step % every == 0:
+            records.append(x.copy())
+    positions = 1000 * np.array(records)              # in mm, shape (3000, 30)
+
+    # The sensors are listed in a random order: the modules are not visible
+    order = rng.permutation(n)
+    names = [f"M{i:02d}" for i in range(1, n + 1)]
+    time = np.arange(len(records)) * dt * every
+    recording = pd.DataFrame(positions[:, order], columns=names)
+    recording.insert(0, "time_s", time.round(2))
+    recording.to_csv("frame_recording.csv", index=False)
+    pd.DataFrame({"mass": names, "module": module[order]}).to_csv("modules_truth.csv",
+                                                                    index=False)
+    print("Written frame_recording.csv:", recording.shape)
+
+
+if __name__ == "__main__":
+    main()
+```
+
+``` bash
+(sci) $ python generate_network.py
+Written frame_recording.csv: (3000, 31)
+```
+
+### Look at the data: correlations
+
+Load the recordings, and arrange them with **one row per mass** (30 rows of
+3000 values): the masses are the objects we want to group, and their 3000
+positions over time describe them.
+
+``` python
+recording = pd.read_csv("frame_recording.csv")
+names = recording.columns[1:]                  # M01 ... M30
+X = recording[names].T.to_numpy()              # transpose: one row per mass
+print(X.shape)
+# (30, 3000)
+
+correlation = np.corrcoef(X)                   # 30 x 30 correlations
+plt.imshow(correlation, cmap="RdBu_r", vmin=-1, vmax=1)
+plt.colorbar(label="correlation")
+plt.show()
+```
+
+`np.corrcoef` computes the correlation between every pair of rows: 1 for two
+masses moving exactly together, 0 for independent ones, −1 for opposite
+motions. The matrix shows strong correlations (red) between some pairs, but
+in a random order: no structure is visible. With 30 masses, there are 435
+pairs: we need methods to make sense of them.
+
+### Principal component analysis (PCA)
+
+Each mass is described by 3000 numbers: impossible to plot. **PCA** finds the
+few directions in which the data vary most, the *principal components*, and
+describes each mass by its coordinates along them. If the masses form groups,
+the first components usually separate them.
+
+First, each recording is **standardized** (mean 0, standard deviation 1), so
+that masses are compared by the shape of their motion, not by its amplitude:
+
+``` python
+from sklearn.decomposition import PCA
+from sklearn.preprocessing import StandardScaler
+
+X_std = StandardScaler().fit_transform(X.T).T  # standardize each mass's recording
+pca = PCA(n_components=10)
+scores = pca.fit_transform(X_std)              # coordinates of the masses
+print(scores.shape)
+# (30, 10)
+print(pca.explained_variance_ratio_.round(3))
+# [0.227 0.156 0.047 0.045 0.037 0.035 0.034 0.032 0.031 0.029]
+```
+
+(`StandardScaler` standardizes **columns**: we transpose to standardize each
+mass, then transpose back.) `explained_variance_ratio_` gives the share of the
+variability captured by each component. Two components stand out (23 % and
+16 %), then all the others are similar (about 4 %), as noise. Two meaningful
+dimensions often means **three groups** (two numbers are enough to tell three
+groups apart). Plot the masses in this plane:
+
+``` python
+fig, axes = plt.subplots(1, 2, figsize=(11, 4))
+axes[0].bar(range(1, 11), pca.explained_variance_ratio_)
+axes[0].set_xlabel("Principal component")
+axes[0].set_ylabel("Explained variance ratio")
+axes[1].scatter(scores[:, 0], scores[:, 1])
+for name, (pc1, pc2) in zip(names, scores[:, :2]):
+    axes[1].annotate(name, (pc1, pc2), fontsize=7)
+axes[1].set_xlabel("PC 1")
+axes[1].set_ylabel("PC 2")
+plt.show()
+```
+
+Three clouds of points appear: three modules, probably.
+
+### k-means: assigning each mass to a group
+
+The eye sees groups; **k-means** finds them. Given a number of groups k, it
+places k centres and assigns each point to the nearest one, moving the centres
+until it stabilizes. But how many groups? The **silhouette score** measures
+how well each point fits its group compared with the next one (1: perfect, 0:
+between two groups). Try several values of k, on the two meaningful
+components:
+
+``` python
+from sklearn.cluster import KMeans
+from sklearn.metrics import silhouette_score
+
+for n_clusters in range(2, 9):
+    groups = KMeans(n_clusters, n_init=10, random_state=0).fit_predict(scores[:, :2])
+    print(n_clusters, round(silhouette_score(scores[:, :2], groups), 3))
+# 2 0.664
+# 3 0.939
+# 4 0.86
+# 5 0.772
+# 6 0.671
+# 7 0.636
+# 8 0.592
+```
+
+The silhouette is maximal for **3 groups**, and very high (0.94): the
+modules are well separated. `n_init=10` runs k-means 10 times from different
+random starts and keeps the best result; `random_state` makes it
+reproducible.
+
+``` python
+labels = KMeans(3, n_init=10, random_state=0).fit_predict(scores[:, :2])
+modules = pd.DataFrame({"mass": names, "module": labels})
+modules.groupby("module")["mass"].apply(list)
+```
+
+The best check is the data themselves: reorder the correlation matrix so that
+the masses of the same group are next to each other.
+
+``` python
+order = np.argsort(labels, kind="stable")      # masses sorted by group
+fig, axes = plt.subplots(1, 2, figsize=(11, 5))
+axes[0].imshow(correlation, cmap="RdBu_r", vmin=-1, vmax=1)
+axes[0].set_title("original order")
+axes[1].imshow(correlation[np.ix_(order, order)], cmap="RdBu_r", vmin=-1, vmax=1)
+axes[1].set_title("sorted by module")
+plt.show()
+
+same = labels[:, None] == labels[None, :]
+off_diagonal = ~np.eye(len(labels), dtype=bool)
+print(correlation[same & off_diagonal].mean(), correlation[~same].mean())
+# 0.439... 0.011...
+```
+
+Three blocks appear on the diagonal: masses of a module are correlated (0.44
+on average), masses of different modules are not (0.01). `np.ix_(order,
+order)` reorders both the rows and the columns.
+
+### t-SNE: a non-linear map
+
+PCA is **linear**: it projects the data on straight axes. When groups are
+arranged in more complicated ways (curved, nested, many groups in many
+dimensions), linear projections can mix them. **t-SNE** builds a 2D map where
+masses that are similar in the full data stay close, without any linearity
+constraint. It is widely used for visualizing complex data (cells in
+single-cell biology, for instance):
+
+``` python
+from sklearn.manifold import TSNE
+
+embedding = TSNE(n_components=2, perplexity=8, random_state=0).fit_transform(X_std)
+plt.scatter(embedding[:, 0], embedding[:, 1], c=labels, cmap="viridis")
+plt.title("t-SNE, coloured by the k-means groups")
+plt.show()
+```
+
+The three groups found by k-means form three separate islands: the two methods
+agree. Three warnings about t-SNE, though:
+
+* the **distances** between islands, and their sizes, mean nothing: only the
+  neighbourhoods are meaningful;
+* the result depends on the **perplexity** (roughly, the number of neighbours
+  considered; it must be smaller than the number of points) and on the random
+  seed: always try several values (exercise 7.2);
+* it is a **visualization** tool: don't base conclusions on t-SNE alone.
+
+(UMAP, from the package `umap-learn`, is a faster alternative, with the same
+cautions.)
+
+### Did we find the truth?
+
+Only now, look at the hidden answer. The numbers given to the groups are
+arbitrary (our "group 0" may be their "module 2"): the **adjusted Rand index**
+compares two groupings independently of the names (1: identical; 0: no better
+than chance).
+
+``` python
+from sklearn.metrics import adjusted_rand_score
+
+truth = pd.read_csv("modules_truth.csv")
+print(adjusted_rand_score(truth["module"], labels))
+# 1.0
+print(pd.crosstab(truth["module"], labels))
+# col_0    0   1   2
+# module
+# 0       12   0   0
+# 1        0  10   0
+# 2        0   0   8
+```
+
+A perfect match: 3 modules of 12, 10 and 8 masses, recovered from the
+recordings alone, without knowing the couplings, nor even the number of
+modules.
+
+### Exercises
+
+**7.1** Run k-means on the **standardized recordings themselves**
+(`X_std`, 3000 dimensions) instead of the first two principal components.
+Compare the adjusted Rand index. Why can PCA help clustering?
+
+<details><summary>Answer</summary>
+
+``` python
+raw = KMeans(3, n_init=10, random_state=0).fit_predict(X_std)
+print(adjusted_rand_score(truth["module"], raw))
+# 1.0
+```
+
+Here, both work: the modules are strongly coupled. Now weaken the coupling
+inside the modules (`k_within = 4.0` in `generate_network.py`), and redo both:
+on the raw recordings, the adjusted Rand index drops to about 0.8, while
+k-means on the first principal components still finds the modules exactly.
+In 3000 dimensions, most of the variability is noise, spread over all
+directions; it blurs the distances between masses. PCA keeps the few
+directions that carry the structure and discards the noise: a classic first
+step before clustering.
+</details>
+
+**7.2** Compute the t-SNE map with perplexities 3, 5, 8 and 15, and apply
+k-means (3 groups) to each map. Compare the adjusted Rand indices. What do you
+conclude?
+
+<details><summary>Answer</summary>
+
+``` python
+for perplexity in [3, 5, 8, 15]:
+    emb = TSNE(n_components=2, perplexity=perplexity, random_state=0).fit_transform(X_std)
+    groups = KMeans(3, n_init=10, random_state=0).fit_predict(emb)
+    print(perplexity, round(adjusted_rand_score(truth["module"], groups), 2))
+# 3 1.0
+# 5 0.79
+# 8 1.0
+# 15 1.0
+```
+
+With a perplexity of 5, the map splits a module in two, and the groups found
+on it are wrong. t-SNE maps can change a lot with their parameters: use them
+to look at the data, check them against other methods, and never trust a
+single run.
+</details>
+
+**7.3** *Hierarchical clustering.* Another classic method, in SciPy: start
+with each mass alone, and merge step by step the closest groups. Use the
+distance `1 − correlation`, draw the **dendrogram** (the tree of merges), and
+cut it into 3 groups.
+
+<details><summary>Answer</summary>
+
+``` python
+from scipy.cluster import hierarchy
+from scipy.spatial.distance import squareform
+
+distance = 1 - correlation
+tree = hierarchy.linkage(squareform(distance, checks=False), method="average")
+hierarchy.dendrogram(tree, labels=list(names))
+plt.show()
+groups_h = hierarchy.fcluster(tree, t=3, criterion="maxclust")
+print(adjusted_rand_score(truth["module"], groups_h))
+# 1.0
+```
+
+`squareform` converts the square matrix of distances into the compact form
+expected by `linkage`. The dendrogram shows three branches that merge only at
+large distances: the modules. Its advantage: it shows the structure at every
+scale (modules, sub-modules...) without choosing k in advance.
+</details>
+
+**7.4** ⋆ Make the problem harder: in `generate_network.py`, use 6 modules
+(`sizes = [6, 6, 5, 5, 4, 4]`), run it again, and redo the analysis. What do
+the explained variances, the silhouette scores and the dendrogram suggest?
+Is the number of modules still obvious?
+
+<details><summary>Answer</summary>
+
+The explained variances decrease more gradually, and the silhouette scores of
+6 and 7 groups are close (0.858 and 0.898 on the first two components): the
+"best" k is no longer clear-cut. With more modules, two principal components
+are not enough to separate them all; use more components (5 for 6 groups),
+compare several criteria (silhouette, dendrogram, block structure of the
+reordered correlation matrix), and, above all, check with the physics or the
+experiment when you can. Unsupervised methods propose structures; the
+scientist decides whether they are real.
+</details>
+
+
+
 Going further
 -------------------------------------------------------------------------------
 
@@ -1127,7 +1501,7 @@ low = table["k_nominal"] * (1 - table["tolerance"])
 high = table["k_nominal"] * (1 + table["tolerance"])
 distance = np.minimum((table["k"] - low).abs(), (high - table["k"]).abs())
 table["n_sigma"] = distance / table["k_err"]
-table.loc[table["n_sigma"] < 3, ["spring", "k", "k_err", "n_sigma"]]
+print(table.loc[table["n_sigma"] < 3, ["spring", "k", "k_err", "n_sigma"]])
 ```
 
 For springs within a few σ of a limit, the decision is uncertain: a second

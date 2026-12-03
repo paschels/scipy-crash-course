@@ -43,7 +43,8 @@ different, but the ratios between methods should be similar.
 
 > **Copying the examples**: the code blocks can be pasted in IPython, Spyder
 > or a notebook (recommended: `%timeit` only works there). Results are shown
-> as comments.
+> as comments; values are displayed with `print(...)` and figures with
+> `plt.show()`, so every cell shows all its results in Jupyter.
 
 
 
@@ -188,9 +189,9 @@ its size in bytes:
 
 ``` python
 a = np.zeros(1_000_000)
-a.nbytes, a.dtype
-# (8000000, dtype('float64'))
-a.astype(np.float32).nbytes
+print(a.nbytes, a.dtype)
+# 8000000 float64
+print(a.astype(np.float32).nbytes)
 # 4000000
 ```
 
@@ -319,7 +320,7 @@ arrays. Check, then measure:
 ``` python
 from springs import simulate_python, simulate_numpy
 
-np.allclose(simulate_python(k), simulate_numpy(k))
+print(np.allclose(simulate_python(k), simulate_numpy(k)))
 # True
 %timeit simulate_numpy(k)
 # 13 ms   (approximately)
@@ -341,9 +342,9 @@ of frequencies, without any loop:
 ``` python
 masses = np.array([0.1, 0.2, 0.3, 0.4, 0.5])[:, np.newaxis]   # shape (5, 1)
 frequencies = np.sqrt(k / masses) / (2 * np.pi)              # shape (5, 1000)
-frequencies.shape
+print(frequencies.shape)
 # (5, 1000)
-frequencies[1, 0]                    # mass 0.2 kg, k = 10 N/m
+print(frequencies[1, 0])             # mass 0.2 kg, k = 10 N/m
 # 1.125...
 ```
 
@@ -363,12 +364,12 @@ the contrary, makes a copy:
 a = np.arange(10)
 view = a[2:5]
 view[0] = 100
-a
-# array([  0,   1, 100,   3,   4,   5,   6,   7,   8,   9])
+print(a)
+# [  0   1 100   3   4   5   6   7   8   9]
 
 copy = a[[2, 3, 4]]
-np.shares_memory(a, view), np.shares_memory(a, copy)
-# (True, False)
+print(np.shares_memory(a, view), np.shares_memory(a, copy))
+# True False
 ```
 
 Views are fast (nothing is copied) but can surprise you; use `.copy()` when
@@ -395,7 +396,7 @@ def moving_average(x, w):
     return (cs[w:] - cs[:-w]) / w
 
 x = rng.normal(size=10)
-np.allclose(moving_average(x, 3), np.convolve(x, np.ones(3) / 3, mode="valid"))
+print(np.allclose(moving_average(x, 3), np.convolve(x, np.ones(3) / 3, mode="valid")))
 # True
 ```
 
@@ -412,11 +413,11 @@ result take? Compare with `scipy.spatial.distance.cdist`.
 P = rng.random((1000, 2))
 diff = P[:, np.newaxis, :] - P[np.newaxis, :, :]     # shape (1000, 1000, 2)
 D = np.sqrt((diff ** 2).sum(axis=2))                 # shape (1000, 1000)
-D.nbytes / 1e6, "MB"
-# (8.0, 'MB')
+print(D.nbytes / 1e6, "MB")
+# 8.0 MB
 
 from scipy.spatial.distance import cdist
-np.allclose(D, cdist(P, P))
+print(np.allclose(D, cdist(P, P)))
 # True
 ```
 
@@ -469,13 +470,14 @@ def mandelbrot_numpy(xmin, xmax, ymin, ymax, xn, yn, maxiter):
 
 import matplotlib.pyplot as plt
 
-(np.array(mandelbrot_python(*args)) == mandelbrot_numpy(*args)).all()
+print((np.array(mandelbrot_python(*args)) == mandelbrot_numpy(*args)).all())
 # True
 %timeit mandelbrot_python(*args)
 # 150 ms   (approximately)
 %timeit mandelbrot_numpy(*args)
 # 48 ms    (approximately)
 plt.imshow(mandelbrot_numpy(*args))
+plt.show()
 ```
 
 Only 3 times faster: the masks `inside` force numpy to scan all the points at
@@ -510,8 +512,8 @@ def decay_numpy(n0, half_life, dt, n_steps, rng):
     return remaining
 
 rng = np.random.default_rng(0)
-decay_numpy(100_000, 109.8, 1.0, 300, rng)[-1], 100_000 * 0.5 ** (300 / 109.8)
-# (14988, 15049.2...)
+print(decay_numpy(100_000, 109.8, 1.0, 300, rng)[-1], 100_000 * 0.5 ** (300 / 109.8))
+# 14988 15049.2...
 %timeit decay_numpy(100_000, 109.8, 1.0, 300, rng)
 # 225 ms   (approximately)
 ```
@@ -597,10 +599,10 @@ the **last** one stops, and a mask records when each one stopped. Compare, on
 from settle import settle_python, settle_numpy
 
 k100 = np.linspace(10, 30, 100)
-np.allclose(settle_python(k100), settle_numpy(k100))
+print(np.allclose(settle_python(k100), settle_numpy(k100)))
 # True
-settle_numpy(k100)[:3]
-# array([18.434, 18.358, 18.465])
+print(settle_numpy(k100)[:3])
+# [18.434 18.358 18.465]
 %timeit settle_python(k100)
 # 960 ms   (approximately)
 %timeit settle_numpy(k100)
@@ -663,7 +665,7 @@ settle_numba(k100)                         # first call: compilation
 print(time.perf_counter() - start, "s")
 # 0.5 s   (approximately)
 
-np.allclose(settle_python(k100), settle_numba(k100))
+print(np.allclose(settle_python(k100), settle_numba(k100)))
 # True
 %timeit settle_numba(k100)
 # 17 ms   (approximately)
@@ -691,9 +693,9 @@ def total(values):
         s += value
     return s
 
-total(np.arange(5.0))
+print(total(np.arange(5.0)))
 # 10.0
-total(pd.DataFrame({"a": [1.0, 2.0]}))
+print(total(pd.DataFrame({"a": [1.0, 2.0]})))
 # TypingError: Failed in nopython mode pipeline (step: nopython frontend)
 # non-precise type pyobject
 # ...
@@ -734,7 +736,7 @@ def settle_parallel(k, m=0.2, c=0.1, x0=0.05, dt=1e-3, threshold=0.01,
         times[i] = step * dt
     return times
 
-np.allclose(settle_parallel(k100), settle_numba(k100))
+print(np.allclose(settle_parallel(k100), settle_numba(k100)))
 # True
 ```
 
@@ -861,7 +863,7 @@ The differences with Python are the **types**:
 * `Py_ssize_t` and `long` are integer types for indices and counters.
 
 ``` python
-np.allclose(settle_python(k100), settle_cython(k100))
+print(np.allclose(settle_python(k100), settle_cython(k100)))
 # True
 %timeit settle_cython(k100)
 # 20 ms   (approximately)

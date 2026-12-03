@@ -41,8 +41,9 @@ are for the fastest, or for later)
 
 > **Copying the examples**: the code blocks can be pasted directly in
 > IPython, Spyder or a notebook (recommended for this lesson). The results
-> are shown as comments (lines starting with `#`). A notebook cell only
-> displays the value of its last line: use `print(...)` to see the others.
+> are shown as comments (lines starting with `#`). The examples are written
+> for Jupyter: values are displayed with `print(...)` and figures with
+> `plt.show()`, so every cell shows all its results.
 
 
 
@@ -270,14 +271,15 @@ Act 1. Calibration: from data to a law
 ``` python
 masses, extensions = np.loadtxt("calibration.csv", delimiter=",",
                                 skiprows=1, unpack=True)
-masses
-# array([0.05, 0.1 , 0.15, 0.2 , 0.25, 0.3 ])
-extensions
-# array([0.0257, 0.0513, 0.0737, 0.1015, 0.1253, 0.1489])
+print(masses)
+# [0.05 0.1  0.15 0.2  0.25 0.3 ]
+print(extensions)
+# [0.0257 0.0513 0.0737 0.1015 0.1253 0.1489]
 
 plt.plot(masses, 100 * extensions, "o")
 plt.xlabel("Mass (kg)")
 plt.ylabel("Extension (cm)")
+plt.show()
 ```
 
 The points are almost aligned: doubling the mass doubles the extension. But
@@ -308,8 +310,8 @@ the uncertainties of the coefficients:
 
 ``` python
 coefficients, covariance = np.polyfit(masses, extensions, 2, cov=True)
-coefficients[0], np.sqrt(covariance[0, 0])
-# (-0.031..., 0.090...)
+print(coefficients[0], np.sqrt(covariance[0, 0]))
+# -0.031... 0.089...
 ```
 
 −0.03 ± 0.09: compatible with zero. **The data say: a straight line is
@@ -346,18 +348,18 @@ minimizing the sum of the squared errors. In matrix form, the system is
 
 ``` python
 A = np.column_stack([masses, np.ones_like(masses)])
-A
-# array([[0.05, 1.  ],
-#        [0.1 , 1.  ],
-#        [0.15, 1.  ],
-#        [0.2 , 1.  ],
-#        [0.25, 1.  ],
-#        [0.3 , 1.  ]])
+print(A)
+# [[0.05 1.  ]
+#  [0.1  1.  ]
+#  [0.15 1.  ]
+#  [0.2  1.  ]
+#  [0.25 1.  ]
+#  [0.3  1.  ]]
 
 coefficients, residues, rank, singular_values = linalg.lstsq(A, extensions)
 a, b = coefficients
-a, b
-# (0.4947..., 0.00115...)
+print(a, b)
+# 0.4947... 0.00115...
 ```
 
 `scipy.linalg` contains all the classic linear algebra: solving systems
@@ -402,6 +404,7 @@ plt.plot(masses, 1000 * residuals, "o")
 plt.axhline(0, color="grey")
 plt.xlabel("Mass (kg)")
 plt.ylabel("Residual (mm)")
+plt.show()
 ```
 
 ### Exercises
@@ -417,8 +420,8 @@ def line(mass, a, b):
     return a * mass + b
 
 params, cov = optimize.curve_fit(line, masses, extensions)
-params, np.sqrt(np.diag(cov))
-# (array([0.4947..., 0.00115...]), array([0.0058, 0.0011]))
+print(params, np.sqrt(np.diag(cov)))
+# [0.49474286 0.00115333] [0.00579862 0.00112912]
 ```
 
 Same values, same uncertainties: for a linear model, `curve_fit` solves the
@@ -434,7 +437,7 @@ mistake. What happens with `linalg.solve`? Why?
 ``` python
 A2 = np.array([[0.1, 1.0],
                [0.1, 1.0]])
-linalg.solve(A2, [0.050, 0.051])
+print(linalg.solve(A2, [0.050, 0.051]))
 # LinAlgError: A singular matrix detected: ...
 ```
 
@@ -453,7 +456,7 @@ significant?
 
 ``` python
 a0, *_ = linalg.lstsq(masses[:, np.newaxis], extensions)
-9.81 / a0[0]
+print(9.81 / a0[0])
 # 19.61...
 ```
 
@@ -488,10 +491,11 @@ extracted from one image.
 
 ``` python
 frame = np.load("frame.npy")
-frame.shape
+print(frame.shape)
 # (120, 160)
 plt.imshow(frame, cmap="gray")
 plt.colorbar()
+plt.show()
 ```
 
 For numpy, an image is a 2D array: `frame[row, column]` is the brightness of
@@ -501,14 +505,14 @@ averages each pixel with its neighbours, and makes the spot stand out:
 
 ``` python
 row, col = np.unravel_index(frame.argmax(), frame.shape)
-row, col
-# (41, 98)
+print(row, col)
+# 41 98
 
 smooth = ndimage.gaussian_filter(frame, sigma=3)
 mask = smooth > smooth.max() / 2                 # the pixels of the spot
 center = ndimage.center_of_mass(smooth * mask)
-center
-# (41.909..., 97.322...)
+print(center[0], center[1])   # row, column
+# 41.909... 97.322...
 ```
 
 `argmax` gives the position of the maximum in the flattened array, and
@@ -526,7 +530,7 @@ below the rest position):
 pixel_size = 0.1                       # cm per pixel
 rest_row = 60
 position_cm = (center[0] - rest_row) * pixel_size
-position_cm
+print(position_cm)
 # -1.80...
 ```
 
@@ -545,10 +549,10 @@ image number `i`. The camera saves 8-bit images (integers from 0 to 255, type
 ``` python
 video = np.load("video.npy")
 video_times = np.loadtxt("video_times.csv", skiprows=1)
-video.shape, video.dtype
-# ((300, 120, 160), dtype('uint8'))
-video_times[:3]
-# array([0.    , 0.0243, 0.0673])
+print(video.shape, video.dtype)
+# (300, 120, 160) uint8
+print(video_times[:3])
+# [0.     0.0243 0.0673]
 ```
 
 300 images of 120 × 160 pixels. To **watch** it, matplotlib's `FuncAnimation`
@@ -591,12 +595,13 @@ def locate(image, sigma=3):
 
 rows = np.array([locate(image)[0] for image in video])
 tracked = (rows - rest_row) * pixel_size           # positions in cm
-tracked[:4].round(2)
-# array([5.01, 4.83, 3.84, 2.47])
+print(tracked[:4].round(2))
+# [5.01 4.83 3.84 2.47]
 
 plt.plot(video_times, tracked, ".-")
 plt.xlabel("Time (s)")
 plt.ylabel("Position (cm)")
+plt.show()
 ```
 
 `image.astype(float)` converts the 8-bit integers before computing (filters
@@ -618,6 +623,7 @@ axes[0].imshow(frame, cmap="gray")
 axes[0].set_title("raw")
 axes[1].imshow(ndimage.gaussian_filter(frame, sigma=3), cmap="gray")
 axes[1].set_title("sigma = 3")
+plt.show()
 ```
 
 `sigma` is the width (in pixels) of the blur. Too small, the noise remains;
@@ -644,8 +650,8 @@ for _ in range(100):
     smooth = ndimage.gaussian_filter(image, 3)
     r, c = ndimage.center_of_mass(smooth * (smooth > smooth.max() / 2))
     errors_com.append(np.hypot(r - cy, c - cx))
-np.mean(errors_max), np.mean(errors_com)
-# (0.825..., 0.106...)
+print(np.mean(errors_max), np.mean(errors_com))
+# 0.825... 0.105...
 ```
 
 The center of mass is 8 times more precise (0.1 pixel). This kind of test, on
@@ -663,10 +669,11 @@ y, x = np.mgrid[0:120, 0:160]
 frame2 = frame + 120 * np.exp(-((x - 30)**2 + (y - 80)**2) / (2 * 3**2))
 smooth = ndimage.gaussian_filter(frame2, 3)
 labels, n = ndimage.label(smooth > 60)
-n
+print(n)
 # 2
-ndimage.center_of_mass(smooth, labels, range(1, n + 1))
-# [(41.87..., 97.35...), (79.98..., 30.01...)]
+print(np.array(ndimage.center_of_mass(smooth, labels, range(1, n + 1))))
+# [[41.87824094 97.35785578]
+#  [79.980593   30.0156405 ]]
 ```
 
 `label` numbers each group of connected pixels; `center_of_mass` with the
@@ -688,6 +695,7 @@ plt.plot(video_times, tracked_max, ".", label="brightest pixel")
 plt.plot(video_times, tracked, label="center of mass")
 plt.xlim(0, 1)
 plt.legend()
+plt.show()
 ```
 
 The brightest pixel jumps by whole pixels (1 mm) and is fooled by the noise:
@@ -709,8 +717,8 @@ errors_video = np.sqrt(np.diag(cov_video))
 f_v, gamma_v = p_video[2], p_video[1]
 k_video = m * ((2 * np.pi * f_v)**2 + gamma_v**2)
 sigma_k_video = m * 2 * (2 * np.pi)**2 * f_v * errors_video[2]
-k_video, sigma_k_video, 2 * m * gamma_v
-# (19.9997..., 0.0006..., 0.1000...)
+print(k_video, sigma_k_video, 2 * m * gamma_v)
+# 19.9997... 0.0006... 0.1000...
 ```
 
 k = 19.9997 ± 0.0006 N/m and c = 0.1000 kg/s: 40 times more precise than with
@@ -734,10 +742,10 @@ time.
 
 ``` python
 t, x = np.loadtxt("oscillation.csv", delimiter=",", skiprows=1, unpack=True)
-len(t), t[-1]
-# (701, 24.28...)
-np.diff(t).min(), np.diff(t).max()
-# (0.02, 0.05)
+print(len(t), t[-1])
+# 701 24.2751
+print(np.diff(t).min(), np.diff(t).max())
+# 0.020000000000000018 0.05000000000000071   (rounding errors: 0.02 and 0.05)
 ```
 
 Many tools (the Fourier transform, filters) need **regularly spaced**
@@ -757,6 +765,7 @@ ax.set_xlim(0, 3)
 ax.set_xlabel("Time (s)")
 ax.set_ylabel("Position (cm)")
 ax.legend()
+plt.show()
 ```
 
 `CubicSpline(t, x)` returns a **function**, which can be evaluated at any
@@ -780,6 +789,7 @@ plt.plot(t_reg[:50], x_reg[:50], label="cubic")
 plt.plot(t_reg[:50], x_lin[:50], label="linear")
 plt.plot(t[t < 1], x[t < 1], "k.")
 plt.legend()
+plt.show()
 ```
 
 With such dense data, both are close. Linear interpolation is robust and
@@ -794,8 +804,8 @@ signal, but can oscillate between noisy points.
 
 ``` python
 spline = CubicSpline(t, x)
-spline([t[-1] + 1, t[-1] + 5])
-# array([  1086.9, 122442.7])   (approximately)
+print(spline([t[-1] + 1, t[-1] + 5]))
+# [  1086.9... 122442.7...]   (approximately)
 ```
 
 Absurd values: outside the measured range, the spline **extrapolates** its
@@ -828,6 +838,7 @@ axes[0].set_xlabel("Time (s)")
 axes[1].plot(freqs_demo, spectrum_demo)
 axes[1].set_xlim(0, 10)
 axes[1].set_xlabel("Frequency (Hz)")
+plt.show()
 ```
 
 The spectrum shows two peaks, at 1.5 and 4 Hz, the second one half as high:
@@ -846,12 +857,13 @@ the Fourier transform has "unmixed" the signal. A few facts to know:
 spectrum = fft.rfft(x_reg)
 freqs = fft.rfftfreq(x_reg.size, d=1 / fs)
 power = np.abs(spectrum)
-freqs[power.argmax()]
+print(freqs[power.argmax()])
 # 1.606...
 
 plt.plot(freqs, power)
 plt.xlim(0, 10)
 plt.xlabel("Frequency (Hz)")
+plt.show()
 ```
 
 The spring oscillates at about **1.6 Hz**. The spectrum also shows the
@@ -872,6 +884,7 @@ plt.plot(t_reg, x_reg, label="interpolated")
 plt.plot(t_reg, x_filt, label="filtered")
 plt.xlim(0, 5)
 plt.legend()
+plt.show()
 ```
 
 (`b` and `a` are the coefficients of the filter, nothing to do with the line
@@ -881,8 +894,8 @@ of Act 1.) Now the maxima of the oscillation can be found reliably with
 ``` python
 peaks, _ = signal.find_peaks(x_filt, distance=fs // 2)
 t_peaks, x_peaks = t_reg[peaks], x_filt[peaks]
-t_peaks[:4].round(2), x_peaks[:4].round(2)
-# (array([0.62, 1.26, 1.88, 2.52]), array([4.11, 3.55, 3.02, 2.71]))
+print(t_peaks[:4].round(2), x_peaks[:4].round(2))
+# [0.62 1.26 1.88 2.52] [4.11 3.55 3.02 2.71]
 ```
 
 The peaks decrease: the oscillation is **damped**. Act 5 will measure how
@@ -902,14 +915,14 @@ fast.
 <details><summary>Answer</summary>
 
 ``` python
-1 / (t_reg[-1] - t_reg[0])
+print(1 / (t_reg[-1] - t_reg[0]))
 # 0.0412...                           # Hz: the peak is known within ~0.04 Hz
 
 n = 8 * x_reg.size
 freqs8 = fft.rfftfreq(n, d=1 / fs)
 power8 = np.abs(fft.rfft(x_reg, n))
-freqs8[power8.argmax()]
-# 1.591...
+print(freqs8[power8.argmax()])
+# 1.5908...
 ```
 
 Zero padding interpolates the spectrum and locates the peak more precisely:
@@ -925,9 +938,11 @@ Plot both.
 
 ``` python
 peaks_raw, _ = signal.find_peaks(x_reg, distance=fs // 2)
-len(peaks_raw), len(peaks)
+print(len(peaks_raw), len(peaks))
+# 37 35
 plt.plot(t_reg, x_reg)
 plt.plot(t_reg[peaks_raw], x_reg[peaks_raw], "x")
+plt.show()
 ```
 
 On the noisy signal, the noise creates spurious maxima, especially at the end,
@@ -947,6 +962,7 @@ plt.plot(t_reg, signal.filtfilt(b1, a1, x_reg), label="cut at 1 Hz")
 plt.plot(t_reg, x_filt, label="cut at 5 Hz")
 plt.xlim(5, 10)
 plt.legend()
+plt.show()
 ```
 
 The 1.6 Hz oscillation is now above the cut-off: it is strongly attenuated,
@@ -995,8 +1011,8 @@ params, covariance = optimize.curve_fit(envelope, t_peaks[keep], x_peaks[keep],
                                         p0=[5, 0.1])
 A0, gamma = params
 errors = np.sqrt(np.diag(covariance))      # standard uncertainties
-params.round(3), errors.round(3)
-# (array([4.63 , 0.222]), array([0.14 , 0.009]))
+print(params.round(3), errors.round(3))
+# [4.632 0.222] [0.139 0.009]
 ```
 
 `p0` is the starting point of the search: for a non-linear model, the
@@ -1008,9 +1024,9 @@ When will the oscillation be below 1 % of its initial amplitude? This is a
 sign:
 
 ``` python
-optimize.brentq(lambda s: envelope(s, A0, gamma) - 0.01 * A0, 0, 100)
+print(optimize.brentq(lambda s: envelope(s, A0, gamma) - 0.01 * A0, 0, 100))
 # 20.769...
-np.log(100) / gamma                         # the exact answer, for checking
+print(np.log(100) / gamma)                  # the exact answer, for checking
 # 20.769...
 ```
 
@@ -1053,13 +1069,14 @@ degrees of freedom (points minus parameters): close to 1 for a good model.
 ``` python
 residuals = x - damped(t, *p)
 chi2_reduced = np.sum((residuals / sigma_x) ** 2) / (t.size - 4)
-chi2_reduced
+print(chi2_reduced)
 # 0.88...
 
 plt.plot(t, residuals, ".", markersize=2)
 plt.axhline(0, color="grey")
 plt.xlabel("Time (s)")
 plt.ylabel("Residual (cm)")
+plt.show()
 ```
 
 χ² ≈ 0.9 and residuals without structure: the damped oscillation describes the
@@ -1077,8 +1094,8 @@ c = 2 * m * gamma_fit
 print(f"k = {k_dynamic:.2f} ± {sigma_k_dynamic:.2f} N/m,  c = {c:.4f} kg/s")
 # k = 20.00 ± 0.02 N/m,  c = 0.0990 kg/s
 
-(k_dynamic - k) / np.hypot(sigma_k, sigma_k_dynamic)
-# 0.73...
+print((k_dynamic - k) / np.hypot(sigma_k, sigma_k_dynamic))
+# 0.726...
 ```
 
 The stiffness from the oscillation (20.00 ± 0.02 N/m) and from the
@@ -1094,8 +1111,8 @@ instead of 1.6 Hz. What happens? What does it teach you about `p0`?
 <details><summary>Answer</summary>
 
 ``` python
-optimize.curve_fit(damped, t, x, p0=[5, 0.2, 10, 0])[0].round(3)
-# array([-0.054,  0.032,  9.918, -0.989])
+print(optimize.curve_fit(damped, t, x, p0=[5, 0.2, 10, 0])[0].round(3))
+# [-0.054  0.032  9.918 -0.989]
 ```
 
 The fit "converges", without any error, to a meaningless result: a tiny
@@ -1117,9 +1134,10 @@ def undamped(t, A, f, phi):
 
 q, _ = optimize.curve_fit(undamped, t, x, p0=[2, 1.6, 0], sigma=sigma_x)
 residuals_u = x - undamped(t, *q)
-np.sum((residuals_u / sigma_x) ** 2) / (t.size - 3)
-# 8.5...
+print(np.sum((residuals_u / sigma_x) ** 2) / (t.size - 3))
+# 8.49...
 plt.plot(t, residuals_u, ".", markersize=2)
+plt.show()
 ```
 
 The reduced χ² is 8.5, far above 1, and the residuals show a clear structure: a
@@ -1136,8 +1154,8 @@ between 0 and 0.6 s, and compare with half a period `1 / (2f)`.
 ``` python
 result = optimize.minimize_scalar(lambda s: damped(s, *p), bounds=(0, 0.6),
                                   method="bounded")
-result.x, 1 / (2 * p[2])
-# (0.3118..., 0.3142...)
+print(result.x, 1 / (2 * p[2]))
+# 0.3118... 0.3142...
 ```
 
 Slightly before half a period: the damping shifts the extrema a little.
@@ -1191,10 +1209,12 @@ def euler(dt=0.01, duration=24, semi_implicit=False):
             x, v = x + v * dt, v + a * dt  # both from the old state
     return x, 0.5 * k * x**2 + 0.5 * m * v**2
 
-euler(semi_implicit=False)
-# (19.01..., 3600.4...)
-euler(semi_implicit=True)
-# (0.000110..., 1.64...e-07)
+x_end, energy_end = euler(semi_implicit=False)
+print(x_end, energy_end)
+# 19.0... 3597...   (approximately)
+x_end, energy_end = euler(semi_implicit=True)
+print(x_end, energy_end)
+# 0.000110... 1.639...e-07
 ```
 
 The initial energy is 0.025 J. With the **explicit** Euler method, the mass
@@ -1220,14 +1240,15 @@ def spring(t, state):
 solution = integrate.solve_ivp(spring, (0, t_reg[-1]), [0.05, 0.0],
                                t_eval=t_reg, rtol=1e-8, atol=1e-10,
                                dense_output=True)
-solution.message
-# 'The solver successfully reached the end of the integration interval.'
+print(solution.message)
+# The solver successfully reached the end of the integration interval.
 
 x_model = 100 * solution.y[0]              # in cm
 plt.plot(t_reg, x_filt, label="experiment")
 plt.plot(t_reg, x_model, "--", label="model")
 plt.xlabel("Time (s)")
 plt.legend()
+plt.show()
 ```
 
 `solution.y` contains the position and the velocity at each time of
@@ -1259,10 +1280,10 @@ lowest_point.direction = 1         # ...from negative to positive
 
 events = integrate.solve_ivp(spring, (0, 100), [0.05, 0.0],
                              events=[at_rest, lowest_point], rtol=1e-8, atol=1e-10)
-events.t_events[0]                 # time of rest
-# array([18.57...])
-np.diff(events.t_events[1][:4])    # time between successive lowest points
-# array([0.6312..., 0.6312..., 0.6312...])
+print(events.t_events[0])          # time of rest
+# [18.57...]
+print(np.diff(events.t_events[1][:4]))    # time between successive lowest points
+# [0.6312... 0.6312... 0.6312...]
 ```
 
 The attributes `terminal` and `direction`, added to the functions, control the
@@ -1304,9 +1325,10 @@ plt.plot(omegas / omega0, 1000 * theory, label="theory")
 plt.xlabel("Driving frequency / natural frequency")
 plt.ylabel("Amplitude (mm)")
 plt.legend()
+plt.show()
 
-1000 * amplitudes.max(), 1000 * F0 / k     # amplitude at resonance vs static
-# (20.29..., 1.008...)
+print(1000 * amplitudes.max(), 1000 * F0 / k)     # amplitude at resonance vs static
+# 20.29... 1.008...
 ```
 
 `args=(omega,)` passes the extra parameter to the function. At **resonance**
@@ -1338,6 +1360,7 @@ plt.plot(t_long, 100 * sol2.y[0], label="upper mass")
 plt.plot(t_long, 100 * sol2.y[1], label="lower mass")
 plt.xlim(0, 10)
 plt.legend()
+plt.show()
 ```
 
 The motion looks irregular. Its spectrum reveals two frequencies, the **normal
@@ -1347,8 +1370,8 @@ modes** of the system:
 power2 = np.abs(fft.rfft(sol2.y[0]))
 freqs2 = fft.rfftfreq(t_long.size, 1 / fs)
 peaks2, _ = signal.find_peaks(power2, height=power2.max() / 10)
-freqs2[peaks2]
-# array([0.9833..., 2.5666...])
+print(freqs2[peaks2])
+# [0.98333333 2.56666667]
 ```
 
 Linear algebra predicts them: writing the equations as `M x'' = −K x`, with
@@ -1360,8 +1383,8 @@ M = np.diag([m, m])
 K = np.array([[2 * k, -k],
               [-k, k]])
 omega2, modes = linalg.eigh(K, M)
-np.sqrt(omega2) / (2 * np.pi)
-# array([0.9794..., 2.5641...])
+print(np.sqrt(omega2) / (2 * np.pi))
+# [0.97940481 2.56411507]
 ```
 
 The simulation and the eigenvalues agree (within the resolution of the FFT).
@@ -1439,7 +1462,7 @@ def driven_low(t, state, omega):
 
 sol = integrate.solve_ivp(driven_low, (0, 200), [0, 0], args=(omega0,),
                           t_eval=np.linspace(150, 200, 5001), rtol=1e-8, atol=1e-10)
-np.abs(sol.y[0]).max() / (F0 / k), m * omega0 / (c / 4)
+print(np.abs(sol.y[0]).max() / (F0 / k), m * omega0 / (c / 4))
 ```
 
 Four times less damping, four times higher resonance (Q ≈ 80 instead of 20).
@@ -1459,6 +1482,7 @@ sol = integrate.solve_ivp(coupled, (0, 20), [x1_0, 0.05, 0, 0],
 plt.plot(sol.t, sol.y[0], label="upper")
 plt.plot(sol.t, sol.y[1], label="lower")
 plt.legend()
+plt.show()
 ```
 
 Both masses oscillate in phase at a **single** frequency (0.98 Hz), with a
@@ -1515,8 +1539,8 @@ energy = 0.5 * k * x_sim**2 + 0.5 * m * v_sim**2
 lost = energy[0] - energy[-1]
 dissipated, error = integrate.quad(lambda s: c * solution.sol(s)[1]**2,
                                    0, t_reg[-1], limit=500)
-lost, dissipated
-# (0.0247..., 0.0247...)
+print(lost, dissipated)
+# 0.0247... 0.0247...
 ```
 
 The energy lost by the spring is exactly the energy dissipated by friction:
@@ -1541,10 +1565,10 @@ acceleration = np.gradient(velocity, 1 / fs)
 inner = slice(50, -50)                             # avoid the edges of the filter
 A_data = np.column_stack([x_smooth[inner], velocity[inner]])
 coefficients, *_ = linalg.lstsq(A_data, acceleration[inner])
-coefficients
-# array([-98.8..., -0.44...])
--coefficients[0] * m, -coefficients[1] * m        # k and c
-# (19.77..., 0.088...)
+print(coefficients)
+# [-98.85... -0.44...]
+print(-coefficients[0] * m, -coefficients[1] * m)        # k and c
+# 19.77... 0.088...
 ```
 
 `np.gradient` computes derivatives by finite differences. The data alone give
@@ -1590,7 +1614,7 @@ def error(c):
     return np.mean((simulate(c) - x_filt) ** 2)
 
 result = optimize.minimize_scalar(error, bounds=(0.01, 0.5), method="bounded")
-result.x
+print(result.x)
 # 0.1013...
 ```
 
