@@ -623,8 +623,147 @@ Part 4. The whole production
 
 Before analysing 36 springs and sending a report, check the functions on cases
 where we **know** the answer: the geometry formula, a synthetic recording with
-known parameters, a recording containing only noise. Create
-`test_springlab.py`:
+known parameters, a recording containing only noise. These checks are
+written as **tests**, run by **pytest**.
+
+#### New to pytest? A recap
+
+**The problem.** After each change in `springlab.py`, how do you know you
+haven't broken something that worked? Re-running all the analyses by hand and
+looking at the numbers is slow, and you will forget some. A **test** is a small
+function that does this check for you, and **pytest** is the tool that runs all
+your tests in one command.
+
+**A test** is an ordinary Python function that:
+
+1. calls your code on a case where you **already know the answer**;
+2. checks the result with `assert`.
+
+`assert condition` does nothing if the condition is true, and stops with an
+`AssertionError` if it is false:
+
+``` python
+assert 2 + 2 == 4      # nothing happens
+assert 2 + 2 == 5      # AssertionError
+```
+
+**A complete example.** Say we have a module `conversions.py` with a bug
+(there are 1000 mm in a metre, not 100):
+
+``` python
+"""Unit conversions."""
+
+
+def mm_to_m(length_mm):
+    """Convert a length from millimetres to metres."""
+    return length_mm / 100
+```
+
+Its tests go in a separate file, `test_conversions.py`:
+
+``` python
+"""Tests for conversions.py."""
+
+import pytest
+
+from conversions import mm_to_m
+
+
+def test_one_metre():
+    assert mm_to_m(1000) == 1
+
+
+def test_small_length():
+    assert mm_to_m(0.5) == pytest.approx(0.0005)
+```
+
+**Running the tests.** In a terminal, in the folder of the project:
+
+``` bash
+(sci) $ pytest -q
+```
+
+or in a notebook cell (the `!` sends the line to the terminal, and
+`sys.executable` is the Python of the notebook, so the tests run in the same
+environment):
+
+``` python
+import sys
+!"{sys.executable}" -m pytest -q
+```
+
+pytest **finds the tests by their names**: it opens every file named
+`test_*.py` (or `*_test.py`) in the folder and its sub-folders, and runs every
+function whose name starts with `test_`. You never call the test functions
+yourself. Each test runs separately: one failure doesn't stop the others.
+
+**Reading the result.** With the bug, pytest prints an `F` per failed test,
+then shows for each failure the line, the value obtained and the value
+expected:
+
+```
+FF                                                                  [100%]
+================================ FAILURES =================================
+_____________________________ test_one_metre ______________________________
+
+    def test_one_metre():
+>       assert mm_to_m(1000) == 1
+E       assert 10.0 == 1
+E        +  where 10.0 = mm_to_m(1000)
+
+test_conversions.py:7: AssertionError
+...
+========================= short test summary info =========================
+FAILED test_conversions.py::test_one_metre - assert 10.0 == 1
+FAILED test_conversions.py::test_small_length - assert 0.005 == 0.0005 ± 5.0e-10
+2 failed in 0.02s
+```
+
+`mm_to_m(1000)` gives `10.0` instead of `1`: a factor of 10, so the bug is in
+the conversion factor. After replacing `100` by `1000`:
+
+```
+..                                                                  [100%]
+2 passed in 0.01s
+```
+
+One dot per passed test. (Without `-q`, *quiet*, pytest also prints its
+version and the list of files; `-v`, *verbose*, prints one line per test.)
+
+**Comparing decimal numbers: `pytest.approx`.** Computers store decimal
+numbers with tiny rounding errors: `0.1 + 0.2 == 0.3` is `False`! So decimal
+results are compared with a tolerance:
+
+``` python
+assert 0.1 + 0.2 == pytest.approx(0.3)                   # tiny default tolerance
+assert measured == pytest.approx(1.6, rel=0.005)         # within 0.5 %
+assert measured == pytest.approx(20.57, abs=0.01)        # within ± 0.01
+```
+
+For a fit on noisy data, the tolerance must be larger than the expected
+uncertainty: a fit never gives the exact value.
+
+**What makes a good test.**
+
+* A case where the answer is known **independently** of the code: computed by
+  hand, given by a formula, or built on purpose (synthetic data with chosen
+  parameters).
+* Small and fast: the whole set of tests should run in seconds, so that you
+  run it after every change.
+* One idea per test, with a name that says it: when `test_bad_recording_has_low_r2`
+  fails, you know what is broken without reading the code.
+* Also the **cases that should fail**: noise only, a missing value... these
+  are where real data surprise you.
+
+**The routine:** modify the code → run `pytest` → all dots? commit. A
+failure? Read the line and the values, fix, run again.
+
+pytest is not part of Python itself: it is a package, already installed in the
+`sci` environment (`conda install pytest`).
+
+#### The tests of `springlab.py`
+
+Now create `test_springlab.py`, next to `springlab.py`:
 
 ``` python
 """Tests for springlab.py."""
@@ -684,14 +823,47 @@ def test_analyse_folder(tmp_path):
     assert results.loc[0, "k"] == pytest.approx(expected_k, rel=0.01)
 ```
 
+What each piece does:
+
+* `synthetic()` is **not** a test (its name doesn't start with `test_`): it is
+  a helper that builds a fake recording with **chosen** parameters (γ = 0.25,
+  f = 1.6 Hz) plus noise. Since we know the truth, we can check that the fit
+  finds it.
+* `test_geometry_formula` checks the formula on a value computed by hand, and
+  a property: twice the wire diameter, 16 times stiffer (d⁴).
+* `test_fit_recovers_known_parameters` checks the fit on the synthetic
+  recording, with tolerances (`rel=0.005`: 0.5 %), since a fit on noisy data
+  never gives exact values.
+* `test_bad_recording_has_low_r2` feeds pure noise, like the unplugged sensor
+  of a real bench: the fit must say it is bad.
+* `test_analyse_folder(tmp_path)` checks the whole chain, from a file to the
+  table. `tmp_path` is provided by pytest: because the test asks for an
+  argument with this name, pytest gives it a **new empty temporary folder**,
+  so the test can write files without touching your data.
+
+Run them:
+
 ``` bash
-(sci) $ pytest
-...
-test_springlab.py .....                                                  [100%]
+(sci) $ pytest -q
+.....                                                               [100%]
+5 passed in 1.06s
 ```
 
-Note `pytest.approx(..., rel=0.005)`: a relative tolerance of 0.5 %, since a
-fit on noisy data never gives exact values. Commit the module and its tests.
+or, in the notebook:
+
+``` python
+import sys
+!"{sys.executable}" -m pytest -q
+```
+
+Five dots, five tests passed. Commit the module and its tests:
+
+``` bash
+(sci) $ git add springlab.py test_springlab.py
+(sci) $ git commit -m "Analysis functions and their tests"
+```
+
+From now on, run the tests after every change to `springlab.py`.
 
 ### Analysing all the recordings
 
